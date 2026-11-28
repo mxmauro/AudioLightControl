@@ -3,6 +3,7 @@
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
 #include "..\AppConfig.h"
+#include "..\Effects\LightingEffects.h"
 #include <vector>
 
 // -----------------------------------------------------------------------------
@@ -18,7 +19,7 @@ public:
     CWs281xLighting &operator=(_In_ const CWs281xLighting &) = delete;
     CWs281xLighting &operator=(_Inout_ CWs281xLighting &&) = delete;
 
-    HRESULT SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept;
+    HRESULT SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept;
     HRESULT SetupStripLength(_In_ USHORT nStripLength) noexcept;
     HRESULT SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, _In_ BYTE byLightingSlot) noexcept;
 
@@ -28,7 +29,7 @@ public:
     }
 
     VOID FirstRender() noexcept final;
-    VOID Process() noexcept final;
+    VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
     VOID TimerTick() noexcept final;
     BOOL SupportsManualColorActions() const noexcept final
     {
@@ -38,7 +39,7 @@ public:
 
     INT GetDefaultWidth() const noexcept final
     {
-        return 36;
+        return 44;
     }
 
     INT GetDefaultHeight() const noexcept final
@@ -81,6 +82,7 @@ private:
     USHORT m_nStripLength{ 0 };
     OutputMode m_eOutputMode{ OutputMode::None };
     CBaseAudioProcessor *m_lpAudioProcessor{ nullptr };
+    CLightingEffectDirector m_cEffectDirector;
     std::vector<CBaseAudioProcessor::RGB> m_vecStripColors;
     std::vector<CBaseAudioProcessor::RGB> m_vecPreviewColors;
     std::vector<BYTE> m_vecRgbBytes;

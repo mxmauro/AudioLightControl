@@ -202,12 +202,13 @@ static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _
     lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H%*ls", iRow, iWidth, L"");
     if (iWidth <= iLabelWidth)
     {
-        lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[97m%.*ls\x1b[0m", iRow, iWidth, szLabelW);
+        lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[38;2;255;200;120m%.*ls\x1b[0m", iRow, iWidth, szLabelW);
         return;
     }
 
-    lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[97m%ls\x1b[48;2;%u;%u;%um%*ls\x1b[0m", iRow, szLabelW,
-                                    GetRValue(crColor), GetGValue(crColor), GetBValue(crColor), iWidth - iLabelWidth, L"");
+    lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[38;2;255;200;120m%ls\x1b[48;2;%u;%u;%um%*ls\x1b[0m", iRow,
+                                    szLabelW, GetRValue(crColor), GetGValue(crColor), GetBValue(crColor),
+                                    iWidth - iLabelWidth, L"");
 }
 
 static VOID RenderCompactWhiteStrobeOutput(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
@@ -222,8 +223,8 @@ static VOID RenderCompactWhiteStrobeOutput(_In_ GuiTerminal::Control *lpTerminal
 
     lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H%*ls", iRow, iWidth, L"");
     lpTerminalControl->PrintRegion(hRegion,
-                                   L"\x1b[%d;1H\x1b[97mWhite: \x1b[48;2;%u;%u;%um%*ls\x1b[0m  "
-                                   L"\x1b[97mStrobe: \x1b[48;2;%u;%u;%um%*ls\x1b[0m",
+                                   L"\x1b[%d;1H\x1b[38;2;255;200;120mWhite: \x1b[48;2;%u;%u;%um%*ls\x1b[0m  "
+                                   L"\x1b[38;2;255;200;120mStrobe: \x1b[48;2;%u;%u;%um%*ls\x1b[0m",
                                    iRow, byWhite, byWhite, byWhite, iWhiteBarWidth, L"", byStrobe, byStrobe, byStrobe,
                                    iStrobeBarWidth, L"");
 }

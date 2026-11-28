@@ -3,6 +3,7 @@
 #include "BaseLighting.h"
 #include "..\Devices\GoveeStripDevice.h"
 #include "..\AppConfig.h"
+#include "..\Effects\LightingEffects.h"
 #include <string>
 #include <vector>
 
@@ -22,7 +23,7 @@ public:
     CGoveeStripLighting &operator=(_In_ const CGoveeStripLighting &) = delete;
     CGoveeStripLighting &operator=(_Inout_ CGoveeStripLighting &&) = delete;
 
-    HRESULT SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept;
+    HRESULT SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept;
     HRESULT SetupGoveeStripDevice(_In_ CGoveeStripDevice *lpGoveeStripDevice) noexcept;
     HRESULT SetupSupportsRazer(_In_ BOOL bSupportsRazer) noexcept;
     HRESULT SetupStripLength(_In_ USHORT nStripLength) noexcept;
@@ -33,7 +34,7 @@ public:
     }
 
     VOID FirstRender() noexcept final;
-    VOID Process() noexcept final;
+    VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
 
     BOOL SupportsManualColorActions() const noexcept final
     {
@@ -43,7 +44,7 @@ public:
 
     INT GetDefaultWidth() const noexcept final
     {
-        return 36;
+        return 44;
     }
 
     INT GetDefaultHeight() const noexcept final
@@ -85,6 +86,7 @@ private:
 
     OutputMode m_eOutputMode{ OutputMode::None };
     CBaseAudioProcessor *m_lpAudioProcessor{ nullptr };
+    CLightingEffectDirector m_cEffectDirector;
 
     CMutex m_cManualColorMutex;
     struct {

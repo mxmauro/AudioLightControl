@@ -7,13 +7,13 @@
   },
   "configurePresets": [
     {
-      "name": "Debug",
+      "name": "debug-c3_supermini",
       "generator": "Ninja",
-      "binaryDir": "build/debug",
+      "binaryDir": "build/debug/c3_supermini",
       "cacheVariables": {
         "IDF_TARGET": "esp32c3",
-        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.debug",
-        "SDKCONFIG": "debug/sdkconfig"
+        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.debug;boards/esp32_c3_supermini.defaults",
+        "SDKCONFIG": "build/debug/c3_supermini/sdkconfig"
       },
       "vendor": {
         "espressif/vscode-esp-idf": {
@@ -38,13 +38,44 @@
       }
     },
     {
-      "name": "Release",
+      "name": "debug-s3_zero",
       "generator": "Ninja",
-      "binaryDir": "build/release",
+      "binaryDir": "build/debug/s3_zero",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.debug;boards/esp32_s3_zero.defaults",
+        "SDKCONFIG": "build/debug/s3_zero/sdkconfig"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "schemaVersion": 1,
+          "settings": [
+            {
+              "type": "compileArgs",
+              "value": [
+                "-G",
+                "Ninja",
+                "-DPYTHON_DEPS_CHECKED=1",
+                "-DESP_PLATFORM=1",
+                "-DIDF_TARGET=esp32s3"
+              ]
+            },
+            {
+              "type": "monitorBaudRate",
+              "value": "115200"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "release-c3_supermini",
+      "generator": "Ninja",
+      "binaryDir": "build/release/c3_supermini",
       "cacheVariables": {
         "IDF_TARGET": "esp32c3",
-        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.release",
-        "SDKCONFIG": "release/sdkconfig"
+        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.release;boards/esp32_c3_supermini.defaults",
+        "SDKCONFIG": "build/release/c3_supermini/sdkconfig"
       },
       "vendor": {
         "espressif/vscode-esp-idf": {
@@ -58,6 +89,38 @@
                 "-DPYTHON_DEPS_CHECKED=1",
                 "-DESP_PLATFORM=1",
                 "-DIDF_TARGET=esp32c3",
+                "-DCMAKE_BUILD_TYPE=Release"
+              ]
+            },
+            {
+              "type": "monitorBaudRate",
+              "value": "115200"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "release-s3_zero",
+      "generator": "Ninja",
+      "binaryDir": "build/release/s3_zero",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;sdkconfig.release;boards/esp32_s3_zero.defaults",
+        "SDKCONFIG": "build/release/s3_zero/sdkconfig"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "schemaVersion": 1,
+          "settings": [
+            {
+              "type": "compileArgs",
+              "value": [
+                "-G",
+                "Ninja",
+                "-DPYTHON_DEPS_CHECKED=1",
+                "-DESP_PLATFORM=1",
+                "-DIDF_TARGET=esp32s3",
                 "-DCMAKE_BUILD_TYPE=Release"
               ]
             },

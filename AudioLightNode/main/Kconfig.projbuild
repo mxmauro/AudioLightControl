@@ -1,0 +1,7 @@
+menu "Board Configuration"
+
+    config BOARD_NAME
+        string "Board name"
+        default "generic"
+
+endmenu

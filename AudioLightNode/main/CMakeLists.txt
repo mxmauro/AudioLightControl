@@ -14,5 +14,5 @@ set(srcs
 idf_component_register(
     SRCS "${srcs}"
     INCLUDE_DIRS "."
-    REQUIRES esp_driver_ledc esp_driver_rmt esp_driver_uart esp_driver_gptimer
+    REQUIRES esp_driver_ledc esp_driver_rmt esp_driver_uart esp_driver_gptimer esp_app_format
 )

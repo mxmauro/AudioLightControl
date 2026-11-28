@@ -53,6 +53,7 @@ public:
     typedef struct InitParams_s {
         HINSTANCE hInstance{ nullptr };
         LPCWSTR szCaptionW{ nullptr };
+        HWND hParentWnd{ nullptr };
         HICON hIcon{ nullptr };
         HICON hSmallIcon{ nullptr };
         HCURSOR hCursor{ nullptr };
@@ -123,6 +124,8 @@ public:
         return m_lpGuiTerminal;
     }
 
+    HRESULT GetPreferredWindowSize(_Out_ LPSIZE lpSize) const noexcept;
+
     static HRESULT EnablePerMonitorDpiAwareness() noexcept;
 
 private:
@@ -150,6 +153,7 @@ private:
     GuiTerminal::Control *m_lpGuiTerminal{ nullptr };
     HRESULT m_hrExitCode{ S_OK };
     BOOL m_bMouseCaptured{ FALSE };
+    BOOL m_bChildWindow{ FALSE };
     GuiTerminal::RegionHandle m_hMouseCaptureRegion{ nullptr };
     CloseEventCallback_t m_cCloseEventCallback{ nullptr };
     DestroyEventCallback_t m_cDestroyEventCallback{ nullptr };

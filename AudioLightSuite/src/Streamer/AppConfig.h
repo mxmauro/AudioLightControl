@@ -18,29 +18,19 @@ public:
         GoveeStrip,
     } DeviceType;
 
-    typedef enum class DeviceEffect_e {
-        SpectrumColor = 0,
-        TrebleStrobe,
-        BandSpectrum,
-    } DeviceEffect;
+    typedef struct EffectReference_s {
+        std::string strId;
+        std::string strParametersJson;
+    } EffectReference;
 
-    static LPCSTR GetAudioProcessorType(_In_ DeviceEffect eEffect) noexcept
-    {
-        switch (eEffect)
-        {
-            case DeviceEffect::SpectrumColor:
-                return "SpectrumColor";
+    typedef std::vector<EffectReference> EffectStack;
 
-            case DeviceEffect::TrebleStrobe:
-                return "TrebleStrobe";
-
-            case DeviceEffect::BandSpectrum:
-                return "BandSpectrum";
-
-            default:
-                return nullptr;
-        }
-    }
+    typedef struct EffectSelection_s {
+        std::vector<EffectStack> vecStacks;
+        BOOL bRotationEnabled{ FALSE };
+        UINT32 ulMinDurationMs{ 0 };
+        UINT32 ulMaxDurationMs{ 0 };
+    } EffectSelection;
 
     typedef struct DmxFixture_s {
         std::wstring strType;
@@ -48,12 +38,12 @@ public:
         BOOL bAutomatic{ FALSE };
         USHORT nStartChannel{ 0 };
         std::vector<USHORT> vecChannelMappings;
-        std::vector<DeviceEffect> vecEffects;
+        EffectSelection sEffects;
     } DmxFixture;
 
     typedef struct Lighting_s {
         DeviceType eType{ DeviceType::Rgb5050 };
-        std::vector<DeviceEffect> vecEffects;
+        EffectSelection sEffects;
         std::vector<DmxFixture> vecDmxFixtures;
         BOOL bSupportsRazer{ FALSE };
         USHORT nStripLength{ 0 };

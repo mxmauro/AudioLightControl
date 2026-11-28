@@ -2,6 +2,9 @@ import { Client } from '@mxmauro/iot-comm.js';
 
 const LAST_HOST_KEY = 'audiolight.setup.last-host';
 const TRUSTED_FINGERPRINTS_KEY = 'audiolight.setup.trusted-fingerprints';
+const MINIMUM_SUPPORTED_FIRMWARE_VERSION = 'v0.2.0';
+const SEMANTIC_VERSION_PATTERN =
+	/^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 // -----------------------------------------------------------------------------
 
@@ -14,6 +17,13 @@ export type TrustedDevice = {
 type StoredDevice = {
 	fingerprint: string;
 	trusted: boolean;
+};
+
+type SemanticVersion = {
+	major: number;
+	minor: number;
+	patch: number;
+	prerelease: string[];
 };
 
 // -----------------------------------------------------------------------------
@@ -51,6 +61,29 @@ export const decodeBase64Key = (value: string, expectedLength: number, label: st
 		return bytes.buffer;
 	} catch {
 		throw new Error(`${label} must be a valid Base64 value with ${expectedLength} bytes.`);
+	}
+};
+
+export const checkDeviceCompatibility = async (host: string): Promise<void> => {
+	// Reject incompatible devices before an authenticated WebSocket connection is attempted.
+	if (!isValidHost(host)) {
+		throw new Error('Unable to verify AudioLightNode firmware. Check the device host and try again.');
+	}
+	try {
+		const versionResponse = await Client.getDeviceVersion(host);
+		const version = versionResponse && parseSemanticVersion(versionResponse.version);
+		if (!versionResponse || !version || versionResponse.project !== 'AudioLightNode') {
+			throw new Error('Invalid version endpoint response.');
+		}
+		const minimumVersion = parseSemanticVersion(MINIMUM_SUPPORTED_FIRMWARE_VERSION);
+		if (!minimumVersion) {
+			throw new Error('Invalid minimum firmware version.');
+		}
+		if (compareSemanticVersions(version, minimumVersion) < 0) {
+			throw new Error('Firmware v0.2.0 or later is required.');
+		}
+	} catch {
+		throw new Error('Unable to verify AudioLightNode firmware. Check that the selected host is an AudioLightNode and try again.');
 	}
 };
 
@@ -131,4 +164,61 @@ const saveFingerprintStatus = (host: string, fingerprint: string, trusted: boole
 	const devices = getStoredDevices();
 	devices[host] = { fingerprint, trusted };
 	localStorage.setItem(TRUSTED_FINGERPRINTS_KEY, JSON.stringify(devices));
+};
+
+const parseSemanticVersion = (value: string): SemanticVersion | null => {
+	const match = SEMANTIC_VERSION_PATTERN.exec(value);
+	const prerelease = match?.[4]?.split('.') ?? [];
+	if (
+		!match ||
+		match.slice(1, 4).some((part) => part.length > 9) ||
+		prerelease.some((identifier) => /^\d+$/.test(identifier) && identifier.length > 1 && identifier.startsWith('0'))
+	) {
+		return null;
+	}
+	return {
+		major: Number(match[1]),
+		minor: Number(match[2]),
+		patch: Number(match[3]),
+		prerelease
+	};
+};
+
+const compareSemanticVersions = (left: SemanticVersion, right: SemanticVersion): number => {
+	for (const field of ['major', 'minor', 'patch'] as const) {
+		if (left[field] !== right[field]) {
+			return left[field] < right[field] ? -1 : 1;
+		}
+	}
+	if (left.prerelease.length === 0 || right.prerelease.length === 0) {
+		if (left.prerelease.length === right.prerelease.length) {
+			return 0;
+		}
+		return left.prerelease.length === 0 ? 1 : -1;
+	}
+	for (let index = 0; index < Math.min(left.prerelease.length, right.prerelease.length); index += 1) {
+		const result = comparePrereleaseIdentifier(left.prerelease[index], right.prerelease[index]);
+		if (result !== 0) {
+			return result;
+		}
+	}
+	if (left.prerelease.length === right.prerelease.length) {
+		return 0;
+	}
+	return left.prerelease.length < right.prerelease.length ? -1 : 1;
+};
+
+const comparePrereleaseIdentifier = (left: string, right: string): number => {
+	if (left === right) {
+		return 0;
+	}
+	const leftIsNumeric = /^\d+$/.test(left);
+	const rightIsNumeric = /^\d+$/.test(right);
+	if (leftIsNumeric && rightIsNumeric) {
+		return Number(left) < Number(right) ? -1 : 1;
+	}
+	if (leftIsNumeric || rightIsNumeric) {
+		return leftIsNumeric ? -1 : 1;
+	}
+	return left < right ? -1 : 1;
 };

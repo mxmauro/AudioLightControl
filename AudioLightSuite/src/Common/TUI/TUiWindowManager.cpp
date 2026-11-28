@@ -43,7 +43,8 @@ HRESULT CTUiWindowManager::Initialize(_In_ InitParams_t &sInitParams) noexcept
     sWcExW.hIconSm = (sInitParams.hSmallIcon) ? sInitParams.hSmallIcon : (HICON)LoadImageW(nullptr, IDI_WINLOGO, IMAGE_ICON, 32, 32,
                                                                                            LR_DEFAULTCOLOR);
     sWcExW.hCursor = (sInitParams.hCursor) ? sInitParams.hCursor : LoadCursorW(nullptr, IDC_ARROW);
-    swprintf_s(m_szWndClassNameW, _countof(m_szWndClassNameW), L"TUiWndMgrClass%08X", (DWORD)(::GetTickCount64() & 0xFFFFFFFFULL));
+    swprintf_s(m_szWndClassNameW, _countof(m_szWndClassNameW), L"TUiWndMgrClass%016llX",
+               static_cast<ULONGLONG>(reinterpret_cast<ULONG_PTR>(this)));
     sWcExW.lpszClassName = m_szWndClassNameW;
     sWcExW.cbWndExtra = static_cast<int>(sizeof(CTUiWindowManager *));
     if (RegisterClassExW(&sWcExW) == FALSE)
@@ -60,8 +61,10 @@ HRESULT CTUiWindowManager::Initialize(_In_ InitParams_t &sInitParams) noexcept
     memset(&sCwParams, 0, sizeof(sCwParams));
     sCwParams.lpThis = this;
     sCwParams.lpInitParams = &sInitParams;
-    m_hMainWnd = CreateWindowExW(WS_EX_APPWINDOW, m_szWndClassNameW, sInitParams.szCaptionW, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                 CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, sInitParams.hMenu, m_hInstance, &sCwParams);
+    m_bChildWindow = sInitParams.hParentWnd ? TRUE : FALSE;
+    m_hMainWnd = CreateWindowExW(m_bChildWindow ? 0 : WS_EX_APPWINDOW, m_szWndClassNameW, sInitParams.szCaptionW,
+                                 m_bChildWindow ? (WS_CHILD | WS_VISIBLE) : WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, sInitParams.hParentWnd, sInitParams.hMenu, m_hInstance, &sCwParams);
     if (!m_hMainWnd)
     {
         hRes = sCwParams.hRes;
@@ -430,6 +433,19 @@ VOID CTUiWindowManager::Show(_In_opt_ WORD wShowWindow) noexcept
     ::UpdateWindow(m_hMainWnd);
 }
 
+HRESULT CTUiWindowManager::GetPreferredWindowSize(_Out_ LPSIZE lpSize) const noexcept
+{
+    if (!lpSize)
+    {
+        return E_POINTER;
+    }
+    if (!m_lpGuiTerminal)
+    {
+        return E_UNEXPECTED;
+    }
+    return m_lpGuiTerminal->GetPreferredWindowSize(lpSize);
+}
+
 HRESULT CTUiWindowManager::EnablePerMonitorDpiAwareness() noexcept
 {
     HRESULT hRes;
@@ -455,6 +471,7 @@ VOID CTUiWindowManager::Cleanup() noexcept
     m_hMainWnd = nullptr;
     memset(m_szWndClassNameW, 0, sizeof(m_szWndClassNameW));
     m_bMouseCaptured = FALSE;
+    m_bChildWindow = FALSE;
     m_hMouseCaptureRegion = nullptr;
     m_mapRegionWnd.clear();
 }
@@ -566,6 +583,11 @@ LRESULT CTUiWindowManager::HandleCreate(_In_ HWND hWnd, _In_ WPARAM wParam, _In_
         return -1;
     }
 
+    if (m_bChildWindow != FALSE)
+    {
+        return DefWindowProcW(hWnd, WM_CREATE, wParam, lParam);
+    }
+
     // Get the available work area
     lpCreateParams->hRes = GetWorkAreaFromHwnd(hWnd, &rcWorkArea);
     if (FAILED(lpCreateParams->hRes))
@@ -618,8 +640,11 @@ LRESULT CTUiWindowManager::HandleDestroy() noexcept
     // Unlink the terminal (it will be destroyed by WM_NCDESTROY)
     m_lpGuiTerminal = nullptr;
 
-    // Quit main loop
-    PostQuitMessage(0);
+    // Only the top-level manager owns the application message loop.
+    if (m_bChildWindow == FALSE)
+    {
+        PostQuitMessage(0);
+    }
 
     // Done
     return 0L;

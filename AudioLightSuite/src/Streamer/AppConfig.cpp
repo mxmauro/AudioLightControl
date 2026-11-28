@@ -1,5 +1,6 @@
 #include "AppConfig.h"
 #include "CommandLine.h"
+#include "Effects\LightingEffects.h"
 #include "Crypto\Base64.h"
 #include "IotComm\IotCommClient.h"
 #pragma warning(disable : 26819)
@@ -29,8 +30,10 @@ static VOID ReadWholeFile(_In_z_ LPCWSTR szFilePathW, _Out_ std::vector<char> &d
 static VOID Utf8ToWide(_In_reads_(nUtf8Len) LPCSTR szUtf8, _In_ SIZE_T nUtf8Len, _Out_ std::wstring &strOut);
 static BOOL IsValidHostname(_In_z_ LPCWSTR szHostNameW);
 static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW);
-static CConfig::DeviceEffect ParseEffect(_In_ const std::string &strEffect);
-static VOID ParseEffects(_In_ const nlohmann::json &jValue, _Out_ std::vector<CConfig::DeviceEffect> &vecEffects);
+static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann::json *lpRotation,
+                         _Out_ CConfig::EffectSelection &sEffects);
+static VOID ParseEffectReference(_In_ const nlohmann::json &jValue, _Out_ CConfig::EffectReference &sEffect);
+static VOID ParseEffectStack(_In_ const nlohmann::json &jValue, _Out_ CConfig::EffectStack &vecEffects);
 static VOID TrimWhitespace(_Inout_ std::wstring &strValue);
 static BOOL IsCustomDmxFixtureType(_In_z_ LPCWSTR szFixtureTypeW);
 static BOOL IsAutomaticDmxFixtureType(_In_z_ LPCWSTR szFixtureTypeW);
@@ -135,30 +138,36 @@ HRESULT ReadAppConfig()
                     ThrowDeviceConfigurationError(nDeviceIndex, "contains a lighting entry without a string type.");
                 }
                 strType = jLighting["type"].get<std::string>();
+                if (jLighting.contains("effect"))
+                {
+                    ThrowDeviceConfigurationError(nDeviceIndex, "uses removed field \"effect\"; migrate it to \"effects\".");
+                }
                 if (strType == "rgb5050")
                 {
-                    if (!jLighting.contains("effect"))
+                    if (!jLighting.contains("effects"))
                     {
-                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"rgb5050\" requires an effect.");
+                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"rgb5050\" requires effects.");
                     }
-                    ParseEffects(jLighting["effect"], lighting.vecEffects);
+                    ParseEffects(jLighting["effects"], jLighting.contains("rotation") ? &jLighting["rotation"] : nullptr,
+                                 lighting.sEffects);
                     lighting.eType = CConfig::DeviceType::Rgb5050;
                 }
                 else if (strType == "ws281x")
                 {
                     UINT64 ullStripLength;
 
-                    if (!(jLighting.contains("effect") && jLighting.contains("stripLength") &&
+                    if (!(jLighting.contains("effects") && jLighting.contains("stripLength") &&
                           jLighting["stripLength"].is_number_unsigned()))
                     {
-                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"ws281x\" requires effect and unsigned stripLength.");
+                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"ws281x\" requires effects and unsigned stripLength.");
                     }
                     ullStripLength = jLighting["stripLength"].get<UINT64>();
                     if (ullStripLength == 0 || ullStripLength > 300)
                     {
                         ThrowDeviceConfigurationError(nDeviceIndex, "has a WS281x stripLength outside the range of 1 through 300.");
                     }
-                    ParseEffects(jLighting["effect"], lighting.vecEffects);
+                    ParseEffects(jLighting["effects"], jLighting.contains("rotation") ? &jLighting["rotation"] : nullptr,
+                                 lighting.sEffects);
                     lighting.eType = CConfig::DeviceType::Ws281x;
                     lighting.bSupportsRazer = TRUE;
                     lighting.nStripLength = static_cast<USHORT>(ullStripLength);
@@ -179,9 +188,9 @@ HRESULT ReadAppConfig()
                         UINT64 ullStartChannel;
 
                         if (!(jFixture.is_object() && jFixture.contains("type") && jFixture["type"].is_string() &&
-                              jFixture.contains("effect")))
+                              jFixture.contains("effects")))
                         {
-                            ThrowFixtureConfigurationError(nDeviceIndex, nFixtureIndex, "must define string type and effect fields.");
+                            ThrowFixtureConfigurationError(nDeviceIndex, nFixtureIndex, "must define string type and effects fields.");
                         }
                         strFixtureType = jFixture["type"].get<std::string>();
                         Utf8ToWide(strFixtureType.c_str(), strFixtureType.length(), fixture.strType);
@@ -190,7 +199,13 @@ HRESULT ReadAppConfig()
                         {
                             ThrowFixtureConfigurationError(nDeviceIndex, nFixtureIndex, "has an empty type.");
                         }
-                        ParseEffects(jFixture["effect"], fixture.vecEffects);
+                        if (jFixture.contains("effect"))
+                        {
+                            ThrowFixtureConfigurationError(nDeviceIndex, nFixtureIndex,
+                                                           "uses removed field \"effect\"; migrate it to \"effects\".");
+                        }
+                        ParseEffects(jFixture["effects"], jFixture.contains("rotation") ? &jFixture["rotation"] : nullptr,
+                                     fixture.sEffects);
                         fixture.bCustom = IsCustomDmxFixtureType(fixture.strType.c_str());
                         fixture.bAutomatic = IsAutomaticDmxFixtureType(fixture.strType.c_str());
                         if (fixture.bCustom != FALSE)
@@ -227,10 +242,10 @@ HRESULT ReadAppConfig()
                     BOOL bSupportsRazer;
 
                     if (!(jLighting.contains("supportsRazer") && jLighting["supportsRazer"].is_boolean() &&
-                          jLighting.contains("effect")))
+                          jLighting.contains("effects")))
                     {
                         ThrowDeviceConfigurationError(nDeviceIndex,
-                                                      "with type \"govee-strip\" requires boolean supportsRazer and effect.");
+                                                      "with type \"govee-strip\" requires boolean supportsRazer and effects.");
                     }
                     bSupportsRazer = jLighting["supportsRazer"].get<bool>() ? TRUE : FALSE;
                     if (bSupportsRazer != FALSE)
@@ -253,7 +268,8 @@ HRESULT ReadAppConfig()
                     {
                         ThrowDeviceConfigurationError(nDeviceIndex, "must not define stripLength unless supportsRazer is true.");
                     }
-                    ParseEffects(jLighting["effect"], lighting.vecEffects);
+                    ParseEffects(jLighting["effects"], jLighting.contains("rotation") ? &jLighting["rotation"] : nullptr,
+                                 lighting.sEffects);
                     lighting.eType = CConfig::DeviceType::GoveeStrip;
                     lighting.bSupportsRazer = bSupportsRazer;
                     bGovee = TRUE;
@@ -563,46 +579,144 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
     return TRUE;
 }
 
-static CConfig::DeviceEffect ParseEffect(_In_ const std::string &strEffect)
+static VOID ParseEffectReference(_In_ const nlohmann::json &jValue, _Out_ CConfig::EffectReference &sEffect)
 {
-    if (strEffect == "spectrum-color")
-    {
-        return CConfig::DeviceEffect::SpectrumColor;
-    }
-    if (strEffect == "treble-strobe")
-    {
-        return CConfig::DeviceEffect::TrebleStrobe;
-    }
-    if (strEffect == "band-spectrum")
-    {
-        return CConfig::DeviceEffect::BandSpectrum;
-    }
-    ThrowConfigurationError("An effect must be \"spectrum-color\", \"treble-strobe\", or \"band-spectrum\".");
-}
+    std::string strReason;
 
-static VOID ParseEffects(_In_ const nlohmann::json &jValue, _Out_ std::vector<CConfig::DeviceEffect> &vecEffects)
-{
-    vecEffects.clear();
-
+    sEffect = {};
     if (jValue.is_string())
     {
-        vecEffects.push_back(ParseEffect(jValue.get<std::string>()));
+        sEffect.strId = jValue.get<std::string>();
+    }
+    else if (jValue.is_object() && jValue.contains("id") && jValue["id"].is_string())
+    {
+        if (jValue.size() > 2 || (jValue.contains("parameters") && !jValue["parameters"].is_object()))
+        {
+            ThrowConfigurationError("An effect object may contain only string id and object parameters fields.");
+        }
+        sEffect.strId = jValue["id"].get<std::string>();
+        sEffect.strParametersJson = jValue.contains("parameters") ? jValue["parameters"].dump() : "{}";
+    }
+    else
+    {
+        ThrowConfigurationError("An effect must be a string or an object with an id.");
+    }
+
+    if (sEffect.strId.empty())
+    {
+        ThrowConfigurationError("An effect id must not be empty.");
+    }
+    if (sEffect.strParametersJson.empty())
+    {
+        sEffect.strParametersJson = "{}";
+    }
+    if (CLightingEffectDirector::IsKnownEffectId(sEffect.strId) == FALSE)
+    {
+        std::string strMessage = "Unknown effect id \"" + sEffect.strId + "\".";
+
+        ThrowConfigurationError(strMessage.c_str());
+    }
+    if (FAILED(CLightingEffectDirector::ValidateEffectParameters(sEffect.strId, nlohmann::json::parse(sEffect.strParametersJson),
+                                                                  strReason)))
+    {
+        std::string strMessage = "Invalid parameters for effect \"" + sEffect.strId + "\": " + strReason + ".";
+
+        ThrowConfigurationError(strMessage.c_str());
+    }
+}
+
+static VOID ParseEffectStack(_In_ const nlohmann::json &jValue, _Out_ CConfig::EffectStack &vecEffects)
+{
+    vecEffects.clear();
+    if (jValue.is_string() || jValue.is_object())
+    {
+        CConfig::EffectReference sEffect;
+
+        ParseEffectReference(jValue, sEffect);
+        vecEffects.push_back(std::move(sEffect));
         return;
     }
-
     if (!jValue.is_array() || jValue.empty())
     {
-        ThrowConfigurationError("An effect must be a string or a non-empty array of effect strings.");
+        ThrowConfigurationError("An effect stack must be a non-empty string, object, or array.");
     }
-
     for (const nlohmann::json &jEffect : jValue)
     {
-        if (!jEffect.is_string())
-        {
-            ThrowConfigurationError("Every effect in an effects array must be a string.");
-        }
-        vecEffects.push_back(ParseEffect(jEffect.get<std::string>()));
+        CConfig::EffectReference sEffect;
+
+        ParseEffectReference(jEffect, sEffect);
+        vecEffects.push_back(std::move(sEffect));
     }
+}
+
+static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann::json *lpRotation,
+                         _Out_ CConfig::EffectSelection &sEffects)
+{
+    BOOL bNestedPlaylist = FALSE;
+
+    sEffects = {};
+    if (jValue.is_string() || jValue.is_object())
+    {
+        CConfig::EffectStack vecStack;
+
+        ParseEffectStack(jValue, vecStack);
+        sEffects.vecStacks.push_back(std::move(vecStack));
+    }
+    else if (jValue.is_array() && !jValue.empty())
+    {
+        bNestedPlaylist = jValue[0].is_array() ? TRUE : FALSE;
+        for (const nlohmann::json &jEntry : jValue)
+        {
+            CConfig::EffectStack vecStack;
+
+            if ((jEntry.is_array() ? TRUE : FALSE) != bNestedPlaylist)
+            {
+                ThrowConfigurationError("effects cannot mix playlist stacks with effect references.");
+            }
+            ParseEffectStack(jEntry, vecStack);
+            sEffects.vecStacks.push_back(std::move(vecStack));
+        }
+    }
+    else
+    {
+        ThrowConfigurationError("effects must be a string, object, non-empty stack, or non-empty playlist.");
+    }
+
+    if (!lpRotation)
+    {
+        if (bNestedPlaylist != FALSE && sEffects.vecStacks.size() > 1)
+        {
+            ThrowConfigurationError("A playlist with multiple stacks requires rotation.");
+        }
+        return;
+    }
+    if (!(lpRotation->is_object() && lpRotation->contains("enabled") && (*lpRotation)["enabled"].is_boolean()))
+    {
+        ThrowConfigurationError("rotation must be an object containing boolean enabled.");
+    }
+    sEffects.bRotationEnabled = (*lpRotation)["enabled"].get<bool>() ? TRUE : FALSE;
+    if (sEffects.bRotationEnabled == FALSE)
+    {
+        if (bNestedPlaylist != FALSE && sEffects.vecStacks.size() > 1)
+        {
+            ThrowConfigurationError("A playlist with multiple stacks requires rotation.enabled true.");
+        }
+        return;
+    }
+    if (!(bNestedPlaylist != FALSE && sEffects.vecStacks.size() > 1 && lpRotation->contains("minDurationMs") &&
+          lpRotation->contains("maxDurationMs") && (*lpRotation)["minDurationMs"].is_number_unsigned() &&
+          (*lpRotation)["maxDurationMs"].is_number_unsigned()))
+    {
+        ThrowConfigurationError("Enabled rotation requires a multi-stack playlist and unsigned minDurationMs and maxDurationMs.");
+    }
+    if ((*lpRotation)["minDurationMs"].get<UINT64>() == 0 || (*lpRotation)["maxDurationMs"].get<UINT64>() == 0 ||
+        (*lpRotation)["minDurationMs"].get<UINT64>() > (*lpRotation)["maxDurationMs"].get<UINT64>() ||
+        (*lpRotation)["maxDurationMs"].get<UINT64>() > 0xFFFFFFFFULL)
+    {
+        ThrowConfigurationError("rotation durations must be positive uint32 milliseconds with maxDurationMs >= minDurationMs.");
+    }
+    sEffects.ulMinDurationMs = static_cast<UINT32>((*lpRotation)["minDurationMs"].get<UINT64>());
+    sEffects.ulMaxDurationMs = static_cast<UINT32>((*lpRotation)["maxDurationMs"].get<UINT64>());
 }
 
 static VOID TrimWhitespace(_Inout_ std::wstring &strValue)

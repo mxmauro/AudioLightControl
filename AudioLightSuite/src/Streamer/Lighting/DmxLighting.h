@@ -3,7 +3,9 @@
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
 #include "..\AppConfig.h"
+#include "..\Effects\LightingEffects.h"
 #include "Utils\RwMutex.h"
+#include <algorithm>
 #include <vector>
 
 // -----------------------------------------------------------------------------
@@ -31,17 +33,17 @@ public:
     }
 
     VOID FirstRender() noexcept final;
-    VOID Process() noexcept final;
+    VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
     VOID TimerTick() noexcept final;
 
     INT GetDefaultWidth() const noexcept final
     {
-        return 36;
+        return 44;
     }
 
     INT GetDefaultHeight() const noexcept final
     {
-        return DEVICE_FRAME_HEIGHT;
+        return static_cast<INT>((std::max)(SIZE_T(1), m_vecConfigFixtures.size()) * 2 + 5);
     }
 
 private:
@@ -49,6 +51,7 @@ private:
         USHORT nStartChannel{ 0 };
         std::vector<USHORT> vecChannelMappings;
         std::vector<CBaseAudioProcessor *> vecAudioProcessors;
+        std::shared_ptr<CLightingEffectDirector> cEffectDirector;
         BOOL bHasRgbMapping{ FALSE };
         BOOL bHasWhiteMapping{ FALSE };
         BOOL bHasUVMapping{ FALSE };

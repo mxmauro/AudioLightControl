@@ -82,7 +82,7 @@ let confirmingReboot = $state(false);
 // -----------------------------------------------------------------------------
 
 const isNavigationDisabled = (view: View): boolean => {
-	// Non-administrators may only manage their own credentials; mandatory credential rotation also takes precedence.
+	// Non-administrators and mandatory credential rotation restrict administrative navigation.
 	return busy || (!isAdministrator && view !== 'change-credentials') || (client.mustChangeCredentials && view !== 'change-credentials');
 };
 
@@ -108,11 +108,11 @@ const requestReboot = (): void => {
 	<aside class="shrink-0 border-b border-surface-200-800 bg-surface-100-900 md:min-h-0 md:overflow-y-auto md:border-r md:border-b-0">
 		<Navigation layout="sidebar" class="flex h-full !w-full !p-0 flex-col gap-4">
 			<Navigation.Content class="flex-1 p-6">
-				{#each navigationGroups as group}
+				{#each navigationGroups as group (group.label)}
 					<Navigation.Group>
 						<Navigation.Label>{group.label}</Navigation.Label>
 						<Navigation.Menu>
-							{#each group.items as item}
+							{#each group.items as item (item.view)}
 								<Navigation.TriggerAnchor
 									href={`#${item.view}`}
 									class={isNavigationDisabled(item.view) ? 'pointer-events-none opacity-50' : undefined}
@@ -176,7 +176,7 @@ const requestReboot = (): void => {
 {#if confirmingLogout}
 	<ConfirmationDialog
 		title="Close session"
-		summary="Close the current session and return to the connection page?"
+		summary="Close the current session and return to the connection page? Unsaved changes will be discarded."
 		busyLabel="Closing session…"
 		{busy}
 		oncancel={() => (confirmingLogout = false)}

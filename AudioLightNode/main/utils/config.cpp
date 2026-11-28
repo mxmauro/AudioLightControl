@@ -1,3 +1,4 @@
+#include "sdkconfig.h"
 #include "config.h"
 #include "esp_err.h"
 #include "gpio_manager.h"
@@ -472,7 +473,9 @@ static esp_err_t configReadLegacyLighting(binary_reader_t* br, LightingControlle
 
 static esp_err_t createAndInitPinValidator(GpioPinValidatorHandle_t* pinValidator)
 {
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
     esp_err_t err;
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 
     assert(pinValidator);
 
@@ -481,16 +484,18 @@ static esp_err_t createAndInitPinValidator(GpioPinValidatorHandle_t* pinValidato
     {
         return ESP_ERR_NO_MEM;
     }
-    if (ONBOARD_LED_GPIO_PIN != GPIO_NUM_NC)
+
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    err = gpioPinValidatorClaim(*pinValidator, static_cast<gpio_num_t>(CONFIG_BOARD_LED_GPIO), GpioPinUseOutput);
+    if (err != ESP_OK)
     {
-        err = gpioPinValidatorClaim(*pinValidator, ONBOARD_LED_GPIO_PIN, GpioPinUseOutput);
-        if (err != ESP_OK)
-        {
-            gpioPinValidatorDestroy(*pinValidator);
-            *pinValidator = nullptr;
-            return err;
-        }
+        gpioPinValidatorDestroy(*pinValidator);
+        *pinValidator = nullptr;
+        return err;
     }
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+
+    // Done
     return ESP_OK;
 }
 

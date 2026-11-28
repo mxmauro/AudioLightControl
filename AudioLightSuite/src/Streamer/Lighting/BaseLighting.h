@@ -57,7 +57,7 @@ public:
 
     virtual VOID FirstRender() noexcept = 0;
 
-    virtual VOID Process() noexcept = 0;
+    virtual VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept = 0;
 
     virtual VOID TimerTick() noexcept;
 

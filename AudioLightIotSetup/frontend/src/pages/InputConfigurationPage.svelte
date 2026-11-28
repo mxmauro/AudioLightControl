@@ -1,7 +1,7 @@
 <script lang="ts">
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import type { Client, InputConfig, LightingConfig } from '@mxmauro/iot-comm.js';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
+import type { AudioLightClient, InputConfig, LightingConfig } from '../lib/audiolight/client';
 import { GPIO_MAX, GPIO_MIN, getInputConfigurationValidationErrors } from '../lib/device-config';
 import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
 
@@ -22,7 +22,7 @@ let {
 	onnotice,
 	registerLeaveGuard
 }: {
-	client: Client;
+	client: AudioLightClient;
 	inputConfiguration: InputConfig;
 	lightingConfiguration: LightingConfig;
 	onconfigurationchange: (configuration: InputConfig) => void;
@@ -144,7 +144,7 @@ $effect(() => {
 	<hr class="border-primary-600-400">
 	<fieldset class="fieldset space-y-4">
 		<legend class="legend">GPIO assignments</legend>
-		{#each INPUT_FIELDS as field}
+		{#each INPUT_FIELDS as field (field[0])}
 			<div class="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
 				<div class="space-y-2">
 					<label class="flex items-center gap-2">

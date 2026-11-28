@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -102,10 +102,13 @@
     <ClCompile Include="AudioLightStreamer.cpp" />
     <ClCompile Include="CommandLine.cpp" />
     <ClCompile Include="Devices\AudioLightNodeDevice.cpp" />
+    <ClCompile Include="Effects\LightingEffects.cpp" />
     <ClCompile Include="Lighting\BaseLighting.cpp" />
     <ClCompile Include="Lighting\DmxLighting.cpp" />
     <ClCompile Include="Lighting\GoveeStripLighting.cpp" />
     <ClCompile Include="Devices\GoveeStripDevice.cpp" />
+    <ClCompile Include="EffectPreviewWindow.cpp" />
+    <ClCompile Include="FourPaneShell.cpp" />
     <ClCompile Include="Lighting\Rgb5050Lighting.cpp" />
     <ClCompile Include="Lighting\Ws281xLighting.cpp" />
     <ClCompile Include="Lighting\SharedManualColorControl.cpp" />
@@ -156,10 +159,13 @@
     <ClInclude Include="AppConfig.h" />
     <ClInclude Include="CommandLine.h" />
     <ClInclude Include="Devices\AudioLightNodeDevice.h" />
+    <ClInclude Include="Effects\LightingEffects.h" />
     <ClInclude Include="Lighting\BaseLighting.h" />
     <ClInclude Include="Lighting\DmxLighting.h" />
     <ClInclude Include="Lighting\GoveeStripLighting.h" />
     <ClInclude Include="Devices\GoveeStripDevice.h" />
+    <ClInclude Include="EffectPreviewWindow.h" />
+    <ClInclude Include="FourPaneShell.h" />
     <ClInclude Include="Lighting\Rgb5050Lighting.h" />
     <ClInclude Include="Lighting\Ws281xLighting.h" />
     <ClInclude Include="Lighting\SharedManualColorControl.h" />

@@ -1,6 +1,5 @@
 #include "AudioAnalysis.h"
 #include "..\Utils\Exception2HR.h"
-#include "..\Utils\Timer.h"
 
 // -----------------------------------------------------------------------------
 
@@ -16,9 +15,34 @@ static constexpr float PI_F = 3.14159265358979323846f;
 static constexpr float TEMPO_SAMPLE_DURATION_SEC = 0.020f;
 static constexpr float TEMPO_MIN_BPM = 55.0f;
 static constexpr float TEMPO_MAX_BPM = 210.0f;
+static constexpr float TEMPO_NOMINAL_MIN_BPM = 80.0f;
+static constexpr float TEMPO_NOMINAL_MAX_BPM = 160.0f;
 static constexpr UINT32 TEMPO_MIN_HISTORY_SAMPLE_COUNT = 400;
 static constexpr UINT32 TEMPO_ESTIMATE_INTERVAL_SAMPLES = 25;
-static constexpr float TEMPO_MIN_CONFIDENCE = 0.15f;
+static constexpr float TEMPO_MIN_CONFIDENCE = 0.60f;
+static constexpr float TEMPO_OUTLIER_MIN_CONFIDENCE = 0.85f;
+static constexpr UINT32 TEMPO_OUTLIER_CONFIRMATION_COUNT = 2;
+static constexpr float TEMPO_OUTLIER_MATCH_BPM = 8.0f;
+static constexpr float TEMPO_CONFIDENCE_SCORE_FLOOR = 0.12f;
+static constexpr float TEMPO_CONFIDENCE_SCORE_CEILING = 0.30f;
+static constexpr float TEMPO_CONFIDENCE_PEAK_SEPARATION = 0.40f;
+static constexpr float TEMPO_DOUBLE_TEMPO_SCORE_RATIO = 0.78f;
+static constexpr float TEMPO_ONSET_BASELINE_TIME_SEC = 0.75f;
+static constexpr float TEMPO_ONSET_THRESHOLD_FLOOR = 0.035f;
+static constexpr float TEMPO_ONSET_THRESHOLD_RATIO = 1.60f;
+static constexpr float TEMPO_ONSET_MIN_INTERVAL_SEC = 0.26f;
+static constexpr float TEMPO_ONSET_MAX_INTERVAL_SEC = 1.10f;
+static constexpr UINT32 TEMPO_ONSET_MIN_INTERVAL_COUNT = 8;
+static constexpr float TEMPO_ONSET_CONFIDENCE_DEVIATION_RATIO = 0.35f;
+static constexpr float TEMPO_ONSET_MIN_CONFIDENCE = 0.70f;
+static constexpr float TEMPO_HARMONIC_MATCH_BPM = 12.0f;
+static constexpr float TEMPO_LOCK_CONFIDENCE = TEMPO_MIN_CONFIDENCE;
+static constexpr float TEMPO_ESTIMATE_INTERVAL_SEC = TEMPO_SAMPLE_DURATION_SEC * TEMPO_ESTIMATE_INTERVAL_SAMPLES;
+static constexpr float TEMPO_TRACKING_TIME_SEC = 2.5f;
+static constexpr float TEMPO_MAX_CONTINUOUS_CHANGE_BPM = 15.0f;
+static constexpr float TEMPO_SILENCE_RMS_THRESHOLD = 0.003f;
+static constexpr float BEAT_ONSET_THRESHOLD = 0.35f;
+static constexpr float BEAT_PHASE_CORRECTION_RANGE = 0.20f;
 
 static const CAudioAnalyzer::BandDefinition_t aBandDefinitions[CAudioAnalyzer::BAND_COUNT] = {
     { CAudioAnalyzer::BandGroupLow, 50.0f, 10.0f },
@@ -118,7 +142,7 @@ VOID CAudioAnalyzer::Analyze(_In_reads_(ulSamplesCount) const float *lpfPCM, _In
     m_ullNextSampleIndex = sFrame.ullEndSampleIndex;
     sFrame.fBlockTimeSec = (float)ulSamplesCount / m_fSampleRate;
 
-    ullNow = GetCurrentTimeMs();
+    ullNow = static_cast<ULONGLONG>((double)sFrame.ullEndSampleIndex * 1000.0 / (double)m_fSampleRate);
 
     ComputeBandsRMS(sFrame);
     ComputeBlockMetrics(sFrame);
@@ -168,11 +192,28 @@ VOID CAudioAnalyzer::Reset() noexcept
     m_fTempoAccumulatedSignal = 0.0f;
     m_fTempoAccumulatedDurationSec = 0.0f;
     m_fPreviousLowEnergy = 0.0f;
+    m_fTempoElapsedSec = 0.0f;
+    m_fTempoSignalBaseline = 0.0f;
+    m_fTempoPreviousSample = 0.0f;
+    m_fTempoPriorSample = 0.0f;
+    m_fLastTempoOnsetSec = 0.0f;
+    ZeroMemory(m_afTempoOnsetIntervals, sizeof(m_afTempoOnsetIntervals));
     m_fBpm = 0.0f;
     m_fBpmConfidence = 0.0f;
+    m_fDetectedBpm = 0.0f;
+    m_fDetectedBpmConfidence = 0.0f;
+    m_fPendingOutlierBpm = 0.0f;
+    m_ulPendingOutlierConfirmationCount = 0;
+    m_fBeatPhase = 0.0f;
+    m_bBeatClockReady = FALSE;
+    m_bPreviousBeatOnset = FALSE;
     m_ulNextTempoHistorySample = 0;
     m_ulTempoHistorySampleCount = 0;
     m_ulTempoSamplesSinceEstimate = 0;
+    m_ulTempoPeakSampleCount = 0;
+    m_ulNextTempoOnsetInterval = 0;
+    m_ulTempoOnsetIntervalCount = 0;
+    m_bTempoOnsetTimeValid = FALSE;
     m_ulNextHistoricalFrame = 0;
     m_ullNextSampleIndex = 0;
     ZeroMemory(m_aHistoricalFrames, sizeof(m_aHistoricalFrames));
@@ -333,6 +374,7 @@ VOID CAudioAnalyzer::NormalizeMetrics(_Inout_ Frame_t &sFrame, _In_ UINT32 ulHis
 
 VOID CAudioAnalyzer::ComputeOnsetStrength(_Inout_ Frame_t &sFrame, _In_ ULONGLONG ullNow) noexcept
 {
+    float fBaselineLowEnergy;
     float fBaselineMidEnergy;
     float fBaselineHighEnergy;
     float fCurrentCombinedEnergy;
@@ -341,6 +383,7 @@ VOID CAudioAnalyzer::ComputeOnsetStrength(_Inout_ Frame_t &sFrame, _In_ ULONGLON
     UINT32 ulBaselineCount;
     UINT32 i;
 
+    fBaselineLowEnergy = 0.0f;
     fBaselineMidEnergy = 0.0f;
     fBaselineHighEnergy = 0.0f;
     ulBaselineCount = 0;
@@ -361,6 +404,7 @@ VOID CAudioAnalyzer::ComputeOnsetStrength(_Inout_ Frame_t &sFrame, _In_ ULONGLON
             continue;
         }
 
+        fBaselineLowEnergy += sHistoricalFrame.fLowEnergyRaw;
         fBaselineMidEnergy += sHistoricalFrame.fMidEnergyRaw;
         fBaselineHighEnergy += sHistoricalFrame.fHighEnergyRaw;
         ulBaselineCount += 1;
@@ -372,11 +416,12 @@ VOID CAudioAnalyzer::ComputeOnsetStrength(_Inout_ Frame_t &sFrame, _In_ ULONGLON
         return;
     }
 
+    fBaselineLowEnergy /= (float)ulBaselineCount;
     fBaselineMidEnergy /= (float)ulBaselineCount;
     fBaselineHighEnergy /= (float)ulBaselineCount;
 
-    fCurrentCombinedEnergy = (sFrame.fMidEnergyRaw * 0.45f) + (sFrame.fHighEnergyRaw * 0.55f);
-    fBaselineCombinedEnergy = (fBaselineMidEnergy * 0.45f) + (fBaselineHighEnergy * 0.55f);
+    fCurrentCombinedEnergy = sFrame.fLowEnergyRaw * 0.40f + sFrame.fMidEnergyRaw * 0.35f + sFrame.fHighEnergyRaw * 0.25f;
+    fBaselineCombinedEnergy = fBaselineLowEnergy * 0.40f + fBaselineMidEnergy * 0.35f + fBaselineHighEnergy * 0.25f;
     fDelta = fCurrentCombinedEnergy - fBaselineCombinedEnergy;
     if (fDelta <= 0.0f)
     {
@@ -688,10 +733,51 @@ BOOL CAudioAnalyzer::ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexc
 
 VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
 {
+    BOOL bBeatOnset;
+    BOOL bBpmReady;
+    BOOL bAcceptCandidate;
+    BOOL bOutsideNominalRange;
     float fLowOnset;
     float fSpectralOnset;
     float fTempoSignal;
+    float fRequiredConfidence;
 
+    if (sFrame.fBlockRms <= TEMPO_SILENCE_RMS_THRESHOLD)
+    {
+        m_fTempoAccumulatedSignal = 0.0f;
+        m_fTempoAccumulatedDurationSec = 0.0f;
+        m_fPreviousLowEnergy = 0.0f;
+        m_fTempoElapsedSec = 0.0f;
+        m_fTempoSignalBaseline = 0.0f;
+        m_fTempoPreviousSample = 0.0f;
+        m_fTempoPriorSample = 0.0f;
+        m_fLastTempoOnsetSec = 0.0f;
+        m_ulTempoPeakSampleCount = 0;
+        m_ulNextTempoOnsetInterval = 0;
+        m_ulTempoOnsetIntervalCount = 0;
+        m_bTempoOnsetTimeValid = FALSE;
+        m_fBpm = 0.0f;
+        m_fBpmConfidence = 0.0f;
+        m_fDetectedBpm = 0.0f;
+        m_fDetectedBpmConfidence = 0.0f;
+        m_fPendingOutlierBpm = 0.0f;
+        m_ulPendingOutlierConfirmationCount = 0;
+        m_fBeatPhase = 0.0f;
+        m_bBeatClockReady = FALSE;
+        m_bPreviousBeatOnset = FALSE;
+        m_ulNextTempoHistorySample = 0;
+        m_ulTempoHistorySampleCount = 0;
+        m_ulTempoSamplesSinceEstimate = 0;
+        sFrame.bBpmReady = FALSE;
+        sFrame.fBpm = 0.0f;
+        sFrame.fBpmConfidence = 0.0f;
+        sFrame.fDetectedBpm = 0.0f;
+        sFrame.fDetectedBpmConfidence = 0.0f;
+        sFrame.bBeatReady = FALSE;
+        sFrame.bBeat = FALSE;
+        sFrame.fBeatPhase = 0.0f;
+        return;
+    }
     if (sFrame.fLowEnergyRaw > m_fPreviousLowEnergy)
     {
         fLowOnset = (sFrame.fLowEnergyRaw - m_fPreviousLowEnergy) / (sFrame.fLowEnergyRaw + MATH_EPSILON);
@@ -731,6 +817,7 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
         m_ulTempoSamplesSinceEstimate += 1;
         m_fTempoAccumulatedSignal = 0.0f;
         m_fTempoAccumulatedDurationSec = 0.0f;
+        UpdateTempoOnsets(fSample);
     }
 
     if (m_ulTempoHistorySampleCount >= TEMPO_MIN_HISTORY_SAMPLE_COUNT &&
@@ -738,23 +825,267 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
     {
         float fBpm;
         float fConfidence;
+        float fAutocorrelationBpm;
+        float fAutocorrelationConfidence;
+        float fOnsetBpm;
+        float fOnsetConfidence;
+        BOOL bAutocorrelationTempo;
+        BOOL bOnsetTempo;
+        BOOL bOnsetTempoSelected;
+        BOOL bTempoCandidate;
+        BOOL bHarmonicCorrection;
 
         m_ulTempoSamplesSinceEstimate = 0;
-        if (EstimateTempo(fBpm, fConfidence) != FALSE)
+        bAutocorrelationTempo = EstimateTempo(fAutocorrelationBpm, fAutocorrelationConfidence);
+        bOnsetTempo = EstimateTempoFromOnsets(fOnsetBpm, fOnsetConfidence);
+        bOnsetTempoSelected = FALSE;
+        bTempoCandidate = FALSE;
+        if (bOnsetTempo != FALSE && fOnsetConfidence >= TEMPO_ONSET_MIN_CONFIDENCE &&
+            (bAutocorrelationTempo == FALSE || fabsf(fOnsetBpm - fAutocorrelationBpm) <= TEMPO_HARMONIC_MATCH_BPM ||
+             fabsf(fOnsetBpm - fAutocorrelationBpm * 2.0f) <= TEMPO_HARMONIC_MATCH_BPM))
         {
-            m_fBpm = fBpm;
-            m_fBpmConfidence = fConfidence;
+            fBpm = fOnsetBpm;
+            fConfidence = fOnsetConfidence;
+            bOnsetTempoSelected = TRUE;
+            bTempoCandidate = TRUE;
+        }
+        else if (bAutocorrelationTempo != FALSE)
+        {
+            fBpm = fAutocorrelationBpm;
+            fConfidence = fAutocorrelationConfidence;
+            bTempoCandidate = TRUE;
+        }
+        if (bTempoCandidate != FALSE)
+        {
+            fBpm = MathHelpers::Min(TEMPO_MAX_BPM, MathHelpers::Max(TEMPO_MIN_BPM, fBpm));
+            m_fDetectedBpm = fBpm;
+            m_fDetectedBpmConfidence = fConfidence;
+            bOutsideNominalRange = (fBpm < TEMPO_NOMINAL_MIN_BPM || fBpm > TEMPO_NOMINAL_MAX_BPM) ? TRUE : FALSE;
+            fRequiredConfidence = (bOutsideNominalRange != FALSE) ? TEMPO_OUTLIER_MIN_CONFIDENCE : TEMPO_MIN_CONFIDENCE;
+            if (fConfidence >= fRequiredConfidence)
+            {
+                bAcceptCandidate = TRUE;
+                bHarmonicCorrection = (bOnsetTempoSelected != FALSE && m_fBpm > MATH_EPSILON &&
+                                       fabsf(fBpm - m_fBpm * 2.0f) <= TEMPO_HARMONIC_MATCH_BPM) ? TRUE : FALSE;
+                if (bOutsideNominalRange != FALSE)
+                {
+                    if (fabsf(fBpm - m_fPendingOutlierBpm) <= TEMPO_OUTLIER_MATCH_BPM)
+                    {
+                        m_ulPendingOutlierConfirmationCount += 1;
+                    }
+                    else
+                    {
+                        m_fPendingOutlierBpm = fBpm;
+                        m_ulPendingOutlierConfirmationCount = 1;
+                    }
+                    if (m_ulPendingOutlierConfirmationCount < TEMPO_OUTLIER_CONFIRMATION_COUNT)
+                    {
+                        bAcceptCandidate = FALSE;
+                    }
+                }
+                else
+                {
+                    m_fPendingOutlierBpm = 0.0f;
+                    m_ulPendingOutlierConfirmationCount = 0;
+                }
+                if (bAcceptCandidate != FALSE && m_fBpm <= MATH_EPSILON)
+                {
+                    m_fBpm = fBpm;
+                    m_fBpmConfidence = fConfidence;
+                }
+                else if (bAcceptCandidate != FALSE && bHarmonicCorrection != FALSE)
+                {
+                    m_fBpm = fBpm;
+                    m_fBpmConfidence = fConfidence;
+                    m_fBeatPhase = 0.0f;
+                    m_bBeatClockReady = FALSE;
+                }
+                else if (bAcceptCandidate != FALSE && fabsf(fBpm - m_fBpm) <= TEMPO_MAX_CONTINUOUS_CHANGE_BPM)
+                {
+                    m_fBpm += (fBpm - m_fBpm) * EnvelopeCoefficient(TEMPO_ESTIMATE_INTERVAL_SEC, TEMPO_TRACKING_TIME_SEC);
+                    m_fBpmConfidence += (fConfidence - m_fBpmConfidence) *
+                                        EnvelopeCoefficient(TEMPO_ESTIMATE_INTERVAL_SEC, TEMPO_TRACKING_TIME_SEC);
+                }
+            }
+            else
+            {
+                m_fPendingOutlierBpm = 0.0f;
+                m_ulPendingOutlierConfirmationCount = 0;
+            }
         }
         else
         {
-            m_fBpm = 0.0f;
-            m_fBpmConfidence = 0.0f;
+            m_fDetectedBpm = 0.0f;
+            m_fDetectedBpmConfidence = 0.0f;
         }
     }
 
-    sFrame.bBpmReady = (m_fBpmConfidence > 0.0f) ? TRUE : FALSE;
+    bBpmReady = (m_fBpmConfidence >= TEMPO_LOCK_CONFIDENCE) ? TRUE : FALSE;
+    bBeatOnset = (sFrame.fOnsetStrength >= BEAT_ONSET_THRESHOLD) ? TRUE : FALSE;
+    sFrame.bBeat = FALSE;
+    if (bBpmReady != FALSE)
+    {
+        if (m_bBeatClockReady != FALSE)
+        {
+            m_fBeatPhase += sFrame.fBlockTimeSec * m_fBpm / 60.0f;
+            if (m_fBeatPhase >= 1.0f)
+            {
+                m_fBeatPhase -= floorf(m_fBeatPhase);
+                sFrame.bBeat = TRUE;
+            }
+        }
+        if (bBeatOnset != FALSE && m_bPreviousBeatOnset == FALSE &&
+            (m_bBeatClockReady == FALSE || m_fBeatPhase <= BEAT_PHASE_CORRECTION_RANGE ||
+             m_fBeatPhase >= 1.0f - BEAT_PHASE_CORRECTION_RANGE))
+        {
+            m_fBeatPhase = 0.0f;
+            m_bBeatClockReady = TRUE;
+            sFrame.bBeat = TRUE;
+        }
+    }
+    else
+    {
+        m_bBeatClockReady = FALSE;
+        m_fBeatPhase = 0.0f;
+    }
+    m_bPreviousBeatOnset = bBeatOnset;
+
+    sFrame.bBpmReady = bBpmReady;
     sFrame.fBpm = m_fBpm;
     sFrame.fBpmConfidence = m_fBpmConfidence;
+    sFrame.fDetectedBpm = m_fDetectedBpm;
+    sFrame.fDetectedBpmConfidence = m_fDetectedBpmConfidence;
+    sFrame.bBeatReady = m_bBeatClockReady;
+    sFrame.fBeatPhase = m_fBeatPhase;
+}
+
+VOID CAudioAnalyzer::UpdateTempoOnsets(_In_ float fSample) noexcept
+{
+    float fThreshold;
+    float fOnsetTimeSec;
+    float fIntervalSec;
+
+    m_fTempoElapsedSec += TEMPO_SAMPLE_DURATION_SEC;
+    if (m_ulTempoPeakSampleCount == 0)
+    {
+        m_fTempoSignalBaseline = fSample;
+        m_fTempoPriorSample = fSample;
+        m_fTempoPreviousSample = fSample;
+        m_ulTempoPeakSampleCount = 1;
+        return;
+    }
+    if (m_ulTempoPeakSampleCount == 1)
+    {
+        m_fTempoPreviousSample = fSample;
+        m_fTempoSignalBaseline += (fSample - m_fTempoSignalBaseline) *
+                                  EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
+        m_ulTempoPeakSampleCount = 2;
+        return;
+    }
+
+    fThreshold = MathHelpers::Max(TEMPO_ONSET_THRESHOLD_FLOOR, m_fTempoSignalBaseline * TEMPO_ONSET_THRESHOLD_RATIO);
+    if (m_fTempoPreviousSample >= fThreshold && m_fTempoPreviousSample > m_fTempoPriorSample &&
+        m_fTempoPreviousSample >= fSample)
+    {
+        fOnsetTimeSec = m_fTempoElapsedSec - TEMPO_SAMPLE_DURATION_SEC;
+        if (m_bTempoOnsetTimeValid == FALSE)
+        {
+            m_fLastTempoOnsetSec = fOnsetTimeSec;
+            m_bTempoOnsetTimeValid = TRUE;
+        }
+        else
+        {
+            fIntervalSec = fOnsetTimeSec - m_fLastTempoOnsetSec;
+            if (fIntervalSec >= TEMPO_ONSET_MIN_INTERVAL_SEC && fIntervalSec <= TEMPO_ONSET_MAX_INTERVAL_SEC)
+            {
+                m_afTempoOnsetIntervals[m_ulNextTempoOnsetInterval] = fIntervalSec;
+                m_ulNextTempoOnsetInterval = (m_ulNextTempoOnsetInterval + 1) % TEMPO_ONSET_INTERVAL_HISTORY_COUNT;
+                if (m_ulTempoOnsetIntervalCount < TEMPO_ONSET_INTERVAL_HISTORY_COUNT)
+                {
+                    m_ulTempoOnsetIntervalCount += 1;
+                }
+                m_fLastTempoOnsetSec = fOnsetTimeSec;
+            }
+            else if (fIntervalSec > TEMPO_ONSET_MAX_INTERVAL_SEC)
+            {
+                m_fLastTempoOnsetSec = fOnsetTimeSec;
+            }
+        }
+    }
+    m_fTempoSignalBaseline += (fSample - m_fTempoSignalBaseline) *
+                              EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
+    m_fTempoPriorSample = m_fTempoPreviousSample;
+    m_fTempoPreviousSample = fSample;
+}
+
+BOOL CAudioAnalyzer::EstimateTempoFromOnsets(_Out_ float &fBpm, _Out_ float &fConfidence) const noexcept
+{
+    float afIntervals[TEMPO_ONSET_INTERVAL_HISTORY_COUNT];
+    float afDeviations[TEMPO_ONSET_INTERVAL_HISTORY_COUNT];
+    float fMedianIntervalSec;
+    float fMedianDeviationSec;
+    float fConsistency;
+    float fCountConfidence;
+    UINT32 i;
+
+    fBpm = 0.0f;
+    fConfidence = 0.0f;
+    if (m_ulTempoOnsetIntervalCount < TEMPO_ONSET_MIN_INTERVAL_COUNT)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < m_ulTempoOnsetIntervalCount; i++)
+    {
+        UINT32 ulIndex = (m_ulNextTempoOnsetInterval + TEMPO_ONSET_INTERVAL_HISTORY_COUNT -
+                          m_ulTempoOnsetIntervalCount + i) % TEMPO_ONSET_INTERVAL_HISTORY_COUNT;
+
+        afIntervals[i] = m_afTempoOnsetIntervals[ulIndex];
+    }
+    for (i = 1; i < m_ulTempoOnsetIntervalCount; i++)
+    {
+        float fValue = afIntervals[i];
+        UINT32 j = i;
+
+        while (j > 0 && afIntervals[j - 1] > fValue)
+        {
+            afIntervals[j] = afIntervals[j - 1];
+            j -= 1;
+        }
+        afIntervals[j] = fValue;
+    }
+    fMedianIntervalSec = (m_ulTempoOnsetIntervalCount & 1U) ?
+        afIntervals[m_ulTempoOnsetIntervalCount / 2] :
+        (afIntervals[m_ulTempoOnsetIntervalCount / 2 - 1] + afIntervals[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
+    if (fMedianIntervalSec <= MATH_EPSILON)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < m_ulTempoOnsetIntervalCount; i++)
+    {
+        afDeviations[i] = fabsf(afIntervals[i] - fMedianIntervalSec);
+    }
+    for (i = 1; i < m_ulTempoOnsetIntervalCount; i++)
+    {
+        float fValue = afDeviations[i];
+        UINT32 j = i;
+
+        while (j > 0 && afDeviations[j - 1] > fValue)
+        {
+            afDeviations[j] = afDeviations[j - 1];
+            j -= 1;
+        }
+        afDeviations[j] = fValue;
+    }
+    fMedianDeviationSec = (m_ulTempoOnsetIntervalCount & 1U) ?
+        afDeviations[m_ulTempoOnsetIntervalCount / 2] :
+        (afDeviations[m_ulTempoOnsetIntervalCount / 2 - 1] + afDeviations[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
+    fBpm = 60.0f / fMedianIntervalSec;
+    fConsistency = MathHelpers::Clamp(1.0f - fMedianDeviationSec /
+                                       MathHelpers::Max(fMedianIntervalSec * TEMPO_ONSET_CONFIDENCE_DEVIATION_RATIO,
+                                                        MATH_EPSILON));
+    fCountConfidence = MathHelpers::Clamp((float)m_ulTempoOnsetIntervalCount / 12.0f);
+    fConfidence = fConsistency * 0.75f + fCountConfidence * 0.25f;
+    return (fBpm >= TEMPO_MIN_BPM && fBpm <= TEMPO_MAX_BPM) ? TRUE : FALSE;
 }
 
 BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) const noexcept
@@ -765,9 +1096,13 @@ BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) 
     float fVariance;
     float fBestScore;
     float fSecondScore;
+    float fPeriodicityConfidence;
+    float fPeakSeparationConfidence;
+    float fDoubleTempoBpm;
     UINT32 ulFirstLag;
     UINT32 ulLastLag;
     UINT32 ulBestLag;
+    UINT32 ulDoubleTempoLag;
     UINT32 i;
 
     fBpm = 0.0f;
@@ -832,10 +1167,26 @@ BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) 
         return FALSE;
     }
 
+    ulDoubleTempoLag = (ulBestLag + 1) / 2;
+    if (ulDoubleTempoLag >= ulFirstLag && ulDoubleTempoLag < ulBestLag)
+    {
+        fDoubleTempoBpm = 60.0f / ((float)ulDoubleTempoLag * TEMPO_SAMPLE_DURATION_SEC);
+        if (fDoubleTempoBpm >= TEMPO_NOMINAL_MIN_BPM && fDoubleTempoBpm <= TEMPO_NOMINAL_MAX_BPM &&
+            afScores[ulDoubleTempoLag] >= fBestScore * TEMPO_DOUBLE_TEMPO_SCORE_RATIO)
+        {
+            ulBestLag = ulDoubleTempoLag;
+            fBestScore = afScores[ulBestLag];
+        }
+    }
+
     fSecondScore = -1.0f;
     for (UINT32 ulLag = ulFirstLag; ulLag <= ulLastLag; ulLag++)
     {
-        if ((ulLag + 1 < ulBestLag) || (ulLag > ulBestLag + 1))
+        BOOL bSamePeak = (ulLag + 1 >= ulBestLag && ulLag <= ulBestLag + 1) ? TRUE : FALSE;
+        UINT32 ulHarmonicLag = ulBestLag * 2;
+        BOOL bHarmonicPeak = (ulHarmonicLag <= ulLastLag && ulLag + 1 >= ulHarmonicLag && ulLag <= ulHarmonicLag + 1) ? TRUE : FALSE;
+
+        if (bSamePeak == FALSE && bHarmonicPeak == FALSE)
         {
             fSecondScore = MathHelpers::Max(fSecondScore, afScores[ulLag]);
         }
@@ -856,9 +1207,12 @@ BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) 
     }
 
     fBpm = 60.0f / (fLag * TEMPO_SAMPLE_DURATION_SEC);
-    fConfidence = MathHelpers::Clamp(fBestScore * 0.70f +
-                                     MathHelpers::Max(0.0f, fBestScore - fSecondScore) * 0.30f / fBestScore);
-    return (fConfidence >= TEMPO_MIN_CONFIDENCE) ? TRUE : FALSE;
+    fPeriodicityConfidence = MathHelpers::Clamp((fBestScore - TEMPO_CONFIDENCE_SCORE_FLOOR) /
+                                                 (TEMPO_CONFIDENCE_SCORE_CEILING - TEMPO_CONFIDENCE_SCORE_FLOOR));
+    fPeakSeparationConfidence = MathHelpers::Clamp((fBestScore - fSecondScore) /
+                                                    (fBestScore * TEMPO_CONFIDENCE_PEAK_SEPARATION));
+    fConfidence = fPeriodicityConfidence * 0.55f + fPeakSeparationConfidence * 0.45f;
+    return TRUE;
 }
 
 // -----------------------------------------------------------------------------

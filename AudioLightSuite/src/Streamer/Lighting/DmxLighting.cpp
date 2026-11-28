@@ -1,9 +1,14 @@
 #include "DmxLighting.h"
 #include "Utils\Exception2HR.h"
 #include "Utils\RundownProtection.h"
+#include "Utils\Timer.h"
 #include <algorithm>
 #include <cwctype>
 #include <crtdbg.h>
+
+// -----------------------------------------------------------------------------
+
+static LPCSTR GetLegacyProcessorType(_In_ const std::string &strEffect) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -57,10 +62,21 @@ VOID CDmxLighting::FirstRender() noexcept
     TimerTick();
 }
 
-VOID CDmxLighting::Process() noexcept
+VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     BYTE uRed = 0, uGreen = 0, uBlue = 0;
 
+    {
+        CRwMutex::CAutoSharedLock lockFixtures(m_cResolvedFixturesRwMutex);
+
+        for (const ResolvedFixture_t &sFixture : m_vecResolvedFixtures)
+        {
+            if (sFixture.cEffectDirector)
+            {
+                sFixture.cEffectDirector->Process(sFrame, GetCurrentTimeMs());
+            }
+        }
+    }
     if ((!m_lpNodeDevice) || m_lpNodeDevice->IsConnected() == FALSE)
     {
         return;
@@ -133,18 +149,32 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClien
             BOOL bHasUV, bHasUVFine;
             BOOL bHasPan, bHasPanFine, bHasTilt, bHasTiltFine;
 
-            // Resolve the configured effect names once so the render path only sees processor capabilities.
-            sFixture.vecAudioProcessors.reserve(sConfigFixture.vecEffects.size());
-            for (CConfig::DeviceEffect eEffect : sConfigFixture.vecEffects)
+            // Resolve legacy semantic providers so DMX pan, tilt, dimmer, and strobe channels retain stack behavior.
+            for (const CConfig::EffectStack &vecStack : sConfigFixture.sEffects.vecStacks)
             {
-                CBaseAudioProcessor *lpAudioProcessor = m_cAudioProcessors.FindByType(CConfig::GetAudioProcessorType(eEffect));
-
-                if (!lpAudioProcessor)
+                for (const CConfig::EffectReference &sEffect : vecStack)
                 {
-                    return Fail(L"A configured audio processor is unavailable");
-                }
+                    LPCSTR szProcessorType = GetLegacyProcessorType(sEffect.strId);
+                    CBaseAudioProcessor *lpAudioProcessor;
 
-                sFixture.vecAudioProcessors.push_back(lpAudioProcessor);
+                    if (!szProcessorType)
+                    {
+                        continue;
+                    }
+                    lpAudioProcessor = m_cAudioProcessors.FindByType(szProcessorType);
+                    if (!lpAudioProcessor)
+                    {
+                        return Fail(L"A configured audio processor is unavailable");
+                    }
+
+                    sFixture.vecAudioProcessors.push_back(lpAudioProcessor);
+                }
+            }
+            sFixture.cEffectDirector = std::make_shared<CLightingEffectDirector>();
+            if (FAILED(sFixture.cEffectDirector->Initialize(sConfigFixture.sEffects, m_cAudioProcessors, 0,
+                                                            static_cast<ULONGLONG>(nDeviceFixture + 1))))
+            {
+                return Fail(L"Unable to initialize configured effects");
             }
             if (sConfigFixture.bCustom != FALSE)
             {
@@ -387,6 +417,18 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
     }
     else
     {
+        if (sFixture.cEffectDirector)
+        {
+            CBaseAudioProcessor::RGB sColor;
+
+            if (sFixture.cEffectDirector->GetUniformColor(sColor) != FALSE)
+            {
+                nRed = sColor.uRed;
+                nGreen = sColor.uGreen;
+                nBlue = sColor.uBlue;
+                bHasRGBColor = TRUE;
+            }
+        }
         for (CBaseAudioProcessor *lpAudioProcessor : sFixture.vecAudioProcessors)
         {
             // Each semantic channel is claimed by the first configured processor that provides it.
@@ -549,6 +591,25 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
     }
 }
 
+// -----------------------------------------------------------------------------
+
+static LPCSTR GetLegacyProcessorType(_In_ const std::string &strEffect) noexcept
+{
+    if (strEffect == "spectrum-color")
+    {
+        return "SpectrumColor";
+    }
+    if (strEffect == "treble-strobe")
+    {
+        return "TrebleStrobe";
+    }
+    if (strEffect == "band-spectrum")
+    {
+        return "BandSpectrum";
+    }
+    return nullptr;
+}
+
 HRESULT CDmxLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept
 {
     {
@@ -605,10 +666,6 @@ HRESULT CDmxLighting::OnManualColorAction(_In_ const ManualColorAction_t &sActio
         }
     }
 
-    if (m_lpNodeDevice && m_lpNodeDevice->IsConnected() != FALSE)
-    {
-        Process();
-    }
     return S_OK;
 }
 
@@ -638,10 +695,6 @@ VOID CDmxLighting::RenderUniversePreview() noexcept
         nResolvedFixturesCount = m_vecResolvedFixtures.size();
     }
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[97mFixtures:\x1b[0m %u",
-                                     static_cast<UINT>(nResolvedFixturesCount));
-
-
     {
         CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
 
@@ -654,12 +707,53 @@ VOID CDmxLighting::RenderUniversePreview() noexcept
         }
     }
 
-    if (bFixedIsActive != FALSE)
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[97mFixtures:\x1b[0m %u",
+                                     static_cast<UINT>(nResolvedFixturesCount));
+    for (SIZE_T nFixture = 0; nFixture < m_vecConfigFixtures.size(); nFixture++)
     {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;32H\x1b[48;2;%u;%u;%um   \x1b[0m", uRed, uGreen, uBlue);
-    }
-    else
-    {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;32H   ");
+        const CConfig::DmxFixture &sConfigFixture = m_vecConfigFixtures[nFixture];
+        CBaseAudioProcessor::RGB sColor{};
+        WCHAR szEffectNameW[48]{};
+        USHORT nStartChannel = sConfigFixture.nStartChannel;
+        USHORT nEndChannel = nStartChannel;
+        INT iRow = 5 + static_cast<INT>(nFixture) * 2;
+
+        if (bFixedIsActive != FALSE)
+        {
+            sColor.uRed = static_cast<USHORT>(uRed * 257);
+            sColor.uGreen = static_cast<USHORT>(uGreen * 257);
+            sColor.uBlue = static_cast<USHORT>(uBlue * 257);
+            wcsncpy_s(szEffectNameW, L"Manual override", _TRUNCATE);
+        }
+        else
+        {
+            CRwMutex::CAutoSharedLock lockFixtures(m_cResolvedFixturesRwMutex);
+
+            if (nFixture < m_vecResolvedFixtures.size())
+            {
+                const ResolvedFixture_t &sFixture = m_vecResolvedFixtures[nFixture];
+
+                nStartChannel = sFixture.nStartChannel;
+                nEndChannel = static_cast<USHORT>(nStartChannel + sFixture.vecChannelMappings.size() - 1);
+                if (sFixture.cEffectDirector)
+                {
+                    LPCSTR szEffectNameA = sFixture.cEffectDirector->GetActiveEffectName();
+
+                    ::MultiByteToWideChar(CP_UTF8, 0, szEffectNameA, -1, szEffectNameW, _countof(szEffectNameW));
+                    sFixture.cEffectDirector->GetUniformColor(sColor);
+                }
+            }
+            else if (!sConfigFixture.vecChannelMappings.empty())
+            {
+                nEndChannel = static_cast<USHORT>(nStartChannel + sConfigFixture.vecChannelMappings.size() - 1);
+            }
+        }
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H%*ls", iRow, GetClientWidth(), L"");
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H\x1b[97m#%u\x1b[0m %.*s %u-%u %.*s", iRow,
+                                         static_cast<UINT>(nFixture + 1), 12, sConfigFixture.strType.c_str(), nStartChannel,
+                                         nEndChannel, 14, szEffectNameW);
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;%dH\x1b[48;2;%u;%u;%um    \x1b[0m", iRow,
+                                         (std::max)(1, GetClientWidth() - 3), sColor.uRed / 257, sColor.uGreen / 257,
+                                         sColor.uBlue / 257);
     }
 }

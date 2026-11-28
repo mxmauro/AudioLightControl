@@ -59,7 +59,7 @@ HRESULT CBandSpectrumAudioProcessor::OnPostAttachEvent() noexcept
 
     if (lpFrameWindow)
     {
-        return lpFrameWindow->SetCaption(L"Band Spectrum Strip Processor");
+        return lpFrameWindow->SetCaption(L"Band Spectrum Strip");
     }
 
     return S_OK;

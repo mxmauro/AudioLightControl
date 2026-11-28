@@ -19,69 +19,10 @@ CGoveeStripLighting::CGoveeStripLighting(_In_ const CAudioProcessors &cAudioProc
 {
 }
 
-HRESULT CGoveeStripLighting::SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept
+HRESULT CGoveeStripLighting::SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept
 {
-    CBaseAudioProcessor *lpRgbStripAudioProcessor = nullptr;
-    CBaseAudioProcessor *lpRgbAudioProcessor = nullptr;
-    CBaseAudioProcessor *lpWhiteAudioProcessor = nullptr;
-    CBaseAudioProcessor *lpUVAudioProcessor = nullptr;
-
-    if (vecEffects.empty())
-    {
-        return E_INVALIDARG;
-    }
-
-    for (CConfig::DeviceEffect eEffect : vecEffects)
-    {
-        CBaseAudioProcessor *lpAudioProcessor = m_cAudioProcessors.FindByType(CConfig::GetAudioProcessorType(eEffect));
-
-        if (!lpAudioProcessor)
-        {
-            return E_NOT_SET;
-        }
-        if (m_bSupportsRazer != FALSE && (!lpRgbStripAudioProcessor) && lpAudioProcessor->HasRGBStripColors() != FALSE)
-        {
-            lpRgbStripAudioProcessor = lpAudioProcessor;
-        }
-        if ((!lpRgbAudioProcessor) && lpAudioProcessor->HasRGBColor() != FALSE)
-        {
-            lpRgbAudioProcessor = lpAudioProcessor;
-        }
-        if ((!lpWhiteAudioProcessor) && lpAudioProcessor->HasWhiteColor() != FALSE)
-        {
-            lpWhiteAudioProcessor = lpAudioProcessor;
-        }
-        if ((!lpUVAudioProcessor) && lpAudioProcessor->HasUVColor() != FALSE)
-        {
-            lpUVAudioProcessor = lpAudioProcessor;
-        }
-    }
-
-    if (lpRgbStripAudioProcessor)
-    {
-        m_lpAudioProcessor = lpRgbStripAudioProcessor;
-        m_eOutputMode = OutputMode::StripRgb;
-    }
-    else if (lpRgbAudioProcessor)
-    {
-        m_lpAudioProcessor = lpRgbAudioProcessor;
-        m_eOutputMode = OutputMode::Rgb;
-    }
-    else if (lpWhiteAudioProcessor)
-    {
-        m_lpAudioProcessor = lpWhiteAudioProcessor;
-        m_eOutputMode = OutputMode::White;
-    }
-    else if (lpUVAudioProcessor)
-    {
-        m_lpAudioProcessor = lpUVAudioProcessor;
-        m_eOutputMode = OutputMode::UV;
-    }
-    else
-    {
-        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    }
-    return S_OK;
+    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors,
+                                        (m_bSupportsRazer != FALSE) ? m_nStripLength : 0, 0x60CEE);
 }
 
 HRESULT CGoveeStripLighting::SetupGoveeStripDevice(_In_ CGoveeStripDevice *lpGoveeStripDevice) noexcept
@@ -137,45 +78,27 @@ VOID CGoveeStripLighting::FirstRender() noexcept
     TimerTick();
 }
 
-VOID CGoveeStripLighting::Process() noexcept
+VOID CGoveeStripLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     CBaseAudioProcessor::RGB sColor;
-    USHORT uWhite, uUV;
 
+    m_cEffectDirector.Process(sFrame, GetCurrentTimeMs());
     if (GetManualColor(sColor) != FALSE)
     {
         SendUniformColor(sColor);
         return;
     }
 
-    switch (m_eOutputMode)
+    if (m_bSupportsRazer != FALSE && !m_vecStripColors.empty())
     {
-        case OutputMode::StripRgb:
-            m_lpAudioProcessor->GetRGBStripColors(m_vecStripColors.data(), m_vecStripColors.size());
-            SendRazerColors();
-            return;
-
-        case OutputMode::Rgb:
-            sColor = m_lpAudioProcessor->GetRGBColor();
-            break;
-
-        case OutputMode::White:
-            uWhite = m_lpAudioProcessor->GetWhiteColor();
-            sColor.uRed = sColor.uGreen = sColor.uBlue = uWhite;
-            break;
-
-        case OutputMode::UV:
-            uUV = m_lpAudioProcessor->GetUVColor();
-            sColor.uRed = static_cast<USHORT>((static_cast<UINT32>(uUV) * 6) / 10);
-            sColor.uGreen = 0;
-            sColor.uBlue = uUV;
-            break;
-
-        default:
-            return;
+        m_cEffectDirector.GetStripColors(m_vecStripColors.data(), m_vecStripColors.size());
+        SendRazerColors();
+        return;
     }
-
-    SendUniformColor(sColor);
+    if (m_cEffectDirector.GetUniformColor(sColor) != FALSE)
+    {
+        SendUniformColor(sColor);
+    }
 }
 
 HRESULT CGoveeStripLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept

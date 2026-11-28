@@ -3,8 +3,8 @@ import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 import CirclePlusIcon from '@lucide/svelte/icons/circle-plus';
 import CircleXIcon from '@lucide/svelte/icons/circle-x';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import type { Client, InputConfig, LightingConfig } from '@mxmauro/iot-comm.js';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
+import type { AudioLightClient, InputConfig, LightingConfig } from '../lib/audiolight/client';
 import {
 	type DeviceConfiguration,
 	DMX_SPECIAL_CHANNELS,
@@ -29,7 +29,7 @@ let {
 	onnotice,
 	registerLeaveGuard
 }: {
-	client: Client;
+	client: AudioLightClient;
 	inputConfiguration: InputConfig;
 	lightingConfiguration: LightingConfig;
 	onconfigurationchange: (configuration: LightingConfig) => void;
@@ -40,6 +40,7 @@ let {
 let draft = $state<DeviceConfiguration[]>([]);
 let persistedDraft = $state<DeviceConfiguration[]>([]);
 let fixtureTypes = $state<DmxFixturePreset[]>([]);
+let fixtureTypeSearch = $state<string | null>(null);
 let expandedOutputIndex = $state<number | null>(null);
 let selectedFixtureIndexes = $state<Record<number, number | null>>({});
 let loading = $state(true);
@@ -88,7 +89,7 @@ const defaultOutput = (type: DeviceConfiguration['output']): DeviceConfiguration
 		return { output: 'dmx', txGpio: 0, fixtures: [] };
 	}
 	if (type === 'ws281x') {
-		return { output: 'ws281x', dataGpio: 0, ledCount: 1 };
+		return { output: 'ws281x', dataGpio: 0, mirrorGpio: 1, ledCount: 1 };
 	}
 	return { output: 'rgb5050', redGpio: 0, greenGpio: 1, blueGpio: 2, activeLow: true };
 };
@@ -141,10 +142,6 @@ const updateWs281x = (outputIndex: number, update: { dataGpio?: number; mirrorGp
 	if (output?.output === 'ws281x') {
 		updateOutput(outputIndex, update);
 	}
-};
-
-const setWs281xMirrorConnected = (outputIndex: number, connected: boolean): void => {
-	updateWs281x(outputIndex, { mirrorGpio: connected ? GPIO_MIN : undefined });
 };
 
 const updateFixture = (outputIndex: number, fixtureIndex: number, update: Partial<DmxFixture>): void => {
@@ -209,12 +206,8 @@ const addFixture = (outputIndex: number): void => {
 		output.fixtures.length === 0
 			? 1
 			: Math.min(128, Math.max(...output.fixtures.map((fixture) => fixture.startChannel + fixture.coloring.length)));
-	const preset = fixtureTypes[0];
 	updateOutput(outputIndex, {
-		fixtures: [
-			...output.fixtures,
-			preset ? { type: preset.type, startChannel, coloring: [...preset.coloring] } : { type: '', startChannel, coloring: [0] }
-		]
+		fixtures: [...output.fixtures, { type: '', startChannel, coloring: [0] }]
 	});
 	selectedFixtureIndexes = { ...selectedFixtureIndexes, [outputIndex]: output.fixtures.length };
 };
@@ -409,7 +402,7 @@ $effect(() => {
 		</div>
 	{:else}
 		<div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-			{#each draft as output, outputIndex}
+			{#each draft as output, outputIndex (outputIndex)}
 				<section class="rounded-container-token border border-surface-300-700 p-2">
 					<div class="flex items-center gap-2">
 						<button
@@ -440,7 +433,7 @@ $effect(() => {
 										['redGpio', 'Red GPIO'],
 										['greenGpio', 'Green GPIO'],
 										['blueGpio', 'Blue GPIO']
-									] as field}
+									] as field (field[0])}
 										<label class="label">
 											<span class="label-text">{field[1]}</span>
 											<input
@@ -510,7 +503,7 @@ $effect(() => {
 											<CirclePlusIcon />
 										</button>
 									</div>
-									{#each output.fixtures as fixture, fixtureIndex}
+									{#each output.fixtures as fixture, fixtureIndex (fixtureIndex)}
 										<section class="space-y-3 rounded-container-token border border-surface-300-700 p-2">
 											<div class="flex items-center gap-2">
 												<button
@@ -544,13 +537,19 @@ $effect(() => {
 														<input
 															class="input"
 															list={`fixture-types-${outputIndex}`}
-															value={fixture.type}
+															value={fixtureTypeSearch ?? fixture.type}
+															placeholder={fixtureTypeSearch !== null ? fixture.type : undefined}
 															disabled={busy}
 															aria-invalid={!!errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}
-															oninput={(event) => updateFixture(outputIndex, fixtureIndex, { type: event.currentTarget.value })}
+															onfocus={() => (fixtureTypeSearch = '')}
+															onblur={() => (fixtureTypeSearch = null)}
+															oninput={(event) => {
+																fixtureTypeSearch = event.currentTarget.value;
+																updateFixture(outputIndex, fixtureIndex, { type: fixtureTypeSearch });
+															}}
 														>
 														<datalist id={`fixture-types-${outputIndex}`}>
-															{#each fixtureTypes as fixtureType}
+															{#each fixtureTypes as fixtureType (fixtureType.type)}
 																<option value={fixtureType.type}></option>
 															{/each}
 														</datalist>
@@ -609,7 +608,7 @@ $effect(() => {
 													{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}
 														<small class="text-error-600-400">{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}</small>
 													{/if}
-													{#each fixture.coloring as coloring, channelIndex}
+													{#each fixture.coloring as coloring, channelIndex (channelIndex)}
 														<div class="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-3">
 															<span class="pt-2 text-sm">#{fixture.startChannel + channelIndex}</span>
 															<div class="flex min-w-0 gap-2">
@@ -619,7 +618,7 @@ $effect(() => {
 																	disabled={busy}
 																	onchange={(event) => updateColoring(outputIndex, fixtureIndex, channelIndex, event.currentTarget.value)}
 																>
-																	{#each DMX_SPECIAL_CHANNELS as channel}
+																	{#each DMX_SPECIAL_CHANNELS as channel (channel)}
 																		<option value={channel}>{channel}</option>
 																	{/each}
 																	<option value="custom">Custom</option>
@@ -699,19 +698,6 @@ $effect(() => {
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.ledCount`]}</small>
 										{/if}
 									</label>
-									<div class="space-y-2">
-										<label class="flex items-center gap-2">
-											<input
-												class="checkbox"
-												type="checkbox"
-												checked={output.mirrorGpio !== undefined}
-												disabled={busy}
-												onchange={(event) => setWs281xMirrorConnected(outputIndex, event.currentTarget.checked)}
-											>
-											Mirror output connected
-										</label>
-										<small class="block text-surface-600-400">Leave unchecked when no matching strip is wired.</small>
-									</div>
 									<label class="label">
 										<span class="label-text">Mirror GPIO</span>
 										<input
@@ -719,8 +705,8 @@ $effect(() => {
 											type="number"
 											min={GPIO_MIN}
 											max={GPIO_MAX}
-											value={output.mirrorGpio ?? ''}
-											disabled={busy || output.mirrorGpio === undefined}
+											value={output.mirrorGpio}
+											disabled={busy}
 											aria-invalid={!!errors[`outputs.${outputIndex}.mirrorGpio`]}
 											oninput={(event) =>
 												updateWs281x(outputIndex, { mirrorGpio: getMaximumBoundedInputValue(event.currentTarget, GPIO_MAX) })}

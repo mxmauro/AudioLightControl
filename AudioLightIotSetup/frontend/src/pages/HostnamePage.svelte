@@ -1,9 +1,9 @@
 <script lang="ts">
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import type { Client } from '@mxmauro/iot-comm.js';
+import type { AudioLightClient } from '../lib/audiolight/client';
 import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
 
-let { client, onnotice }: { client: Client; onnotice: (notice: Notice) => void } = $props();
+let { client, onnotice }: { client: AudioLightClient; onnotice: (notice: Notice) => void } = $props();
 let hostname = $state('');
 let busy = $state(false);
 let errors = $state<Record<string, string>>({});

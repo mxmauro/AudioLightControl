@@ -8,7 +8,6 @@
 
 // -----------------------------------------------------------------------------
 
-#define ONBOARD_LED_GPIO_PIN    GPIO_NUM_8
 #define INPUT_CONFIG_VERSION    1
 #define LIGHTING_CONFIG_VERSION 1
 

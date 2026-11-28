@@ -10,7 +10,7 @@ dependencies:
       type: service
     version: 1.7.19~2
   espressif/mdns:
-    component_hash: ef0766474b37459f6ad22461e453a8713e780e831a7c993b16919d817988dff6
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
     dependencies:
     - name: idf
       require: private
@@ -18,30 +18,30 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.14.1
+    version: 1.15.1
   idf:
     source:
       type: idf
     version: 6.1.0
   mxmauro/esp-iot-comm:
-    component_hash: 3bac23eccf91feaae414ac727dac2f7d2612c50ea01df70c1fd9882386931afd
+    component_hash: 68f756825fcabd058aeb35968829a9a030286ba7cd5d3c0e70642d0ab79096b0
     dependencies:
     - name: idf
       version: '>=5.5.0,<7.0.0'
     - name: espressif/cjson
       version: ^1.7.19
     - name: espressif/mdns
-      version: ^1.12.0
+      version: ^1.15.1
     - git: https://github.com/mxmauro/esp-utils.git
       name: mxmauro/esp-utils
-      version: v0.4.0
+      version: v0.6.0
     source:
       git: https://github.com/mxmauro/esp-iot-comm.git
       path: .
       type: git
-    version: 5983b5e209d87bd4577524f03032b930ea13f4c4
+    version: 225259ded6d6cc9c40da84dbe81f68f19ed66693
   mxmauro/esp-utils:
-    component_hash: 02132146fa0c7c7a24ed86876b10aa0ff63bcfb61313372e07cb5ca15b2d91fd
+    component_hash: 17453ae53f50d06acd1cf606cfec721071691b901a96c53bf3429e5894f4afb3
     dependencies:
     - name: idf
       version: '>=5.5.0,<7.0.0'
@@ -49,12 +49,13 @@ dependencies:
       git: https://github.com/mxmauro/esp-utils.git
       path: .
       type: git
-    version: f395901f4cf8ad3d40611b74579ef50b1a5f3b1e
+    version: 4f4468b1a85b0dce28e920ac35efd73ea7426e87
 direct_dependencies:
+- espressif/cjson
 - espressif/mdns
 - idf
 - mxmauro/esp-iot-comm
 - mxmauro/esp-utils
-manifest_hash: b2b962f0989b816194c69108ec0d04a408c25d60e911d01f21990415c1cf762b
+manifest_hash: 556f54d29fac91a4a09f3b1198faa2e6a54f1c19a995b4a2f7a18c28dad6a1d1
 target: esp32c3
 version: 3.0.0

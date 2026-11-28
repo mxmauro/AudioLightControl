@@ -18,6 +18,7 @@ public:
     static constexpr UINT32 BAND_COUNT = 14;
     static constexpr UINT32 SPECTRAL_MEDIAN_HISTORY_COUNT = 5;
     static constexpr UINT32 TEMPO_HISTORY_SAMPLE_COUNT = 600;
+    static constexpr UINT32 TEMPO_ONSET_INTERVAL_HISTORY_COUNT = 32;
 
     static constexpr UINT32 BAND_SUB_KICK_THUMP_INDEX = 0;
     static constexpr UINT32 BAND_KICK_BASS_INDEX = 1;
@@ -75,6 +76,11 @@ public:
         BOOL bBpmReady;
         float fBpm;
         float fBpmConfidence;
+        float fDetectedBpm;
+        float fDetectedBpmConfidence;
+        BOOL bBeatReady;
+        BOOL bBeat;
+        float fBeatPhase;
 
         BOOL bSpectralReady;
         float fSpectralFlux;
@@ -176,7 +182,9 @@ private:
     VOID ComputeSpectralMetrics(_Inout_ Frame_t &sFrame) noexcept;
     BOOL ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexcept;
     VOID UpdateTempo(_Inout_ Frame_t &sFrame) noexcept;
+    VOID UpdateTempoOnsets(_In_ float fSample) noexcept;
     BOOL EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) const noexcept;
+    BOOL EstimateTempoFromOnsets(_Out_ float &fBpm, _Out_ float &fConfidence) const noexcept;
 
 private:
     static constexpr UINT32 MAX_HISTORICAL_ANALYSIS_FRAMES = 256;
@@ -199,11 +207,28 @@ private:
     float m_fTempoAccumulatedSignal{ 0.0f };
     float m_fTempoAccumulatedDurationSec{ 0.0f };
     float m_fPreviousLowEnergy{ 0.0f };
+    float m_fTempoElapsedSec{ 0.0f };
+    float m_fTempoSignalBaseline{ 0.0f };
+    float m_fTempoPreviousSample{ 0.0f };
+    float m_fTempoPriorSample{ 0.0f };
+    float m_fLastTempoOnsetSec{ 0.0f };
+    float m_afTempoOnsetIntervals[TEMPO_ONSET_INTERVAL_HISTORY_COUNT]{};
     float m_fBpm{ 0.0f };
     float m_fBpmConfidence{ 0.0f };
+    float m_fDetectedBpm{ 0.0f };
+    float m_fDetectedBpmConfidence{ 0.0f };
+    float m_fPendingOutlierBpm{ 0.0f };
+    float m_fBeatPhase{ 0.0f };
+    BOOL m_bBeatClockReady{ FALSE };
+    BOOL m_bPreviousBeatOnset{ FALSE };
     UINT32 m_ulNextTempoHistorySample{ 0 };
     UINT32 m_ulTempoHistorySampleCount{ 0 };
     UINT32 m_ulTempoSamplesSinceEstimate{ 0 };
+    UINT32 m_ulTempoPeakSampleCount{ 0 };
+    UINT32 m_ulNextTempoOnsetInterval{ 0 };
+    UINT32 m_ulTempoOnsetIntervalCount{ 0 };
+    BOOL m_bTempoOnsetTimeValid{ FALSE };
+    UINT32 m_ulPendingOutlierConfirmationCount{ 0 };
     std::vector<float> m_vecSpectralRing;
     std::vector<float> m_vecHannWindow;
     std::vector<float> m_vecCurrentMagnitudes;

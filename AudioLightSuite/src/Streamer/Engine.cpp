@@ -11,6 +11,8 @@
 #include "Lighting\SharedManualColorControl.h"
 #include "Lighting\Ws281xLighting.h"
 #include "Engine.h"
+#include "EffectPreviewWindow.h"
+#include "FourPaneShell.h"
 #include "Monitors\AudioAnalysisMonitor.h"
 #include "Monitors\BaseMonitor.h"
 #include "AudioCapture.h"
@@ -22,6 +24,8 @@
 #include "TUI\TUiWindowManager.h"
 #include "Utils\Exception2HR.h"
 #include "Utils\MessageBoxUtils.h"
+#include "Utils\Timer.h"
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,7 +42,7 @@ typedef struct PanelGrid_s {
 
 // -----------------------------------------------------------------------------
 
-static CTUiWindowManager cWndMgr;
+static CFourPaneShell cShell;
 static CAudioCapture cAudioCapture;
 static CAudioAnalyzer cAudioAnalyzer;
 static CAudioProcessors cAudioProcessors;
@@ -47,6 +51,7 @@ static CLightingList vecLighting;
 static std::vector<std::unique_ptr<CAudioLightNodeDevice>> vecAudioLightNodeDevices;
 static std::vector<std::unique_ptr<CGoveeStripDevice>> vecGoveeStripDevices;
 static std::unique_ptr<CSharedManualColorControlWindow> cSharedManualColorControlWindow;
+static std::vector<std::unique_ptr<CEffectPreviewWindow>> vecEffectPreviews;
 static CThread cTickThread;
 
 // -----------------------------------------------------------------------------
@@ -65,6 +70,7 @@ static HRESULT CreateBandSpectrumAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
 static HRESULT CreateTrebleStrobeAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid);
 static HRESULT CreateAudioAnalysisMonitor(_Inout_ PanelGrid_t &sPanelGrid);
 static HRESULT CreateSharedManualColorControlWindow(_Inout_ PanelGrid_t &sPanelGrid);
+static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept;
 
 static HRESULT LoadWindowPosition(_In_ CBaseAudioProcessor *lpAudioProc, _In_ CTUiWindow *lpAttachedWindow,
                                   _Inout_ PanelGrid_t &sPanelGrid, _Out_ INT &iX, _Out_ INT &iY);
@@ -74,6 +80,8 @@ static HRESULT LoadWindowPosition(_In_ CBaseLighting *lpLighting, _In_ CTUiWindo
                                   _Inout_ PanelGrid_t &sPanelGrid, _Out_ INT &iX, _Out_ INT &iY);
 static HRESULT LoadWindowPositionCommon(_In_ HRESULT hRes, _In_ CTUiWindow *lpWnd, _Inout_ PanelGrid_t &sPanelGrid, _Inout_ INT &iX,
                                         _Inout_ INT &iY);
+static BOOL IsBuiltInAudioProcessorEffect(_In_z_ LPCSTR szEffectId) noexcept;
+static VOID CalculateDevicesPaneTerminalSize(_In_ const CConfig &sConfig, _Out_ INT &iColumns, _Out_ INT &iRows) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -86,7 +94,7 @@ HRESULT RunEngine(_In_ HINSTANCE hInstance) noexcept
     {
         do
         {
-            hRes = cWndMgr.ProcessMessages(TRUE);
+            hRes = cShell.ProcessMessages(TRUE);
         }
         while (hRes == S_FALSE);
         Finalize();
@@ -100,9 +108,21 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
 {
     WCHAR szErrMsgBufW[512];
     CAudioCapture::Config sAudioCaptureConfig;
-    PanelGrid_t sPanelGrid;
+    CSpectrumColorAudioProcessor cSpectrumColorPreview;
+    CBandSpectrumAudioProcessor cBandSpectrumPreview;
+    CTrebleStrobeAudioProcessor cTrebleStrobePreview;
+    CAudioAnalysisMonitor cAudioAnalysisPreview;
+    const LPCSTR *lpszEffectIds;
+    SIZE_T nEffectCount;
+    INT iEffectsColumns;
+    INT iEffectsRows;
+    INT iDevicesColumns;
+    INT iDevicesRows;
     INT iX, iY;
-    CTUiWindowManager::InitParams_t sWndMgrInitParams;
+    PanelGrid_t sEffectsPanelGrid{};
+    PanelGrid_t sAudioPanelGrid{};
+    PanelGrid_t sDevicePanelGrid{};
+    PanelGrid_t sColorPanelGrid{};
     const CmdLimeParameters &sCmdLineParams = GetCmdLimeParameters();
     HRESULT hRes;
 
@@ -156,51 +176,67 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
     }
 
     // Release the time-sensitive audio resources before terminal windows are destroyed.
-    cWndMgr.OnDestroy([]() -> VOID
+    cShell.OnDestroy([]() -> VOID
     {
         cTickThread.Stop();
         cAudioCapture.Finalize();
     });
 
-    // Create the terminal window before attaching any processor or device panels.
-    sWndMgrInitParams = {};
-    sWndMgrInitParams.hInstance = hInstance;
-    sWndMgrInitParams.szCaptionW = L"Auto Light Streamer";
-    sWndMgrInitParams.hIcon = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR);
-    sWndMgrInitParams.hSmallIcon = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
-    sWndMgrInitParams.iCols = 160;
-    sWndMgrInitParams.iRows = 50;
-    hRes = cWndMgr.Initialize(sWndMgrInitParams);
+    // Four independently scrolling terminal panes are hosted by the native master window.
+    lpszEffectIds = CLightingEffectDirector::GetKnownEffectIds(nEffectCount);
+    iEffectsColumns = (std::max)(cSpectrumColorPreview.GetDefaultWidth(), cBandSpectrumPreview.GetDefaultWidth());
+    iEffectsColumns = (std::max)(iEffectsColumns, cTrebleStrobePreview.GetDefaultWidth());
+    iEffectsColumns = (std::max)(iEffectsColumns, CEffectPreviewWindow::GetFrameWidth());
+    iEffectsRows = cSpectrumColorPreview.GetDefaultHeight() + cBandSpectrumPreview.GetDefaultHeight() +
+                   cTrebleStrobePreview.GetDefaultHeight();
+    for (SIZE_T nEffect = 0; nEffect < nEffectCount; nEffect++)
+    {
+        if (IsBuiltInAudioProcessorEffect(lpszEffectIds[nEffect]) == FALSE)
+        {
+            iEffectsRows += CEffectPreviewWindow::GetFrameHeight(lpszEffectIds[nEffect]);
+        }
+    }
+    cShell.ConfigureEffectsTerminal(iEffectsColumns, iEffectsRows);
+    cShell.ConfigureAudioTerminal(cAudioAnalysisPreview.GetDefaultWidth(), cAudioAnalysisPreview.GetDefaultHeight());
+    cShell.ConfigureColorTerminal(CSharedManualColorControlWindow::GetFrameWidth(),
+                                  CSharedManualColorControlWindow::GetFrameHeight());
+    CalculateDevicesPaneTerminalSize(GetAppConfig(), iDevicesColumns, iDevicesRows);
+    cShell.ConfigureDevicesTerminal(iDevicesColumns, iDevicesRows);
+    hRes = cShell.Initialize(hInstance, L"Auto Light Streamer",
+                             (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR),
+                             (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to create main window.", L"Audio Light Streamer", hRes);
         return hRes;
     }
 
-    // Use the terminal dimensions to lay out the independently created panels.
-    memset(&sPanelGrid, 0, sizeof(sPanelGrid));
-    cWndMgr.Terminal()->GetTerminalSize(&sPanelGrid.iTotalCols, &sPanelGrid.iTotalRows);
-
     // Create the built-in audio producers and their diagnostic panels.
-    hRes = CreateSpectrumColorAudioProcessor(sPanelGrid);
+    hRes = CreateSpectrumColorAudioProcessor(sEffectsPanelGrid);
     if (FAILED(hRes))
     {
         return hRes;
     }
 
-    hRes = CreateBandSpectrumAudioProcessor(sPanelGrid);
+    hRes = CreateBandSpectrumAudioProcessor(sEffectsPanelGrid);
     if (FAILED(hRes))
     {
         return hRes;
     }
 
-    hRes = CreateTrebleStrobeAudioProcessor(sPanelGrid);
+    hRes = CreateTrebleStrobeAudioProcessor(sEffectsPanelGrid);
     if (FAILED(hRes))
     {
         return hRes;
     }
 
-    hRes = CreateAudioAnalysisMonitor(sPanelGrid);
+    hRes = CreateAudioAnalysisMonitor(sAudioPanelGrid);
+    if (FAILED(hRes))
+    {
+        return hRes;
+    }
+
+    hRes = CreateEffectPreviews(sEffectsPanelGrid);
     if (FAILED(hRes))
     {
         return hRes;
@@ -294,7 +330,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
                         });
                         if (SUCCEEDED(hRes))
                         {
-                            hRes = rgbLighting->SetupEffects(lighting.vecEffects);
+                            hRes = rgbLighting->SetupEffects(lighting.sEffects);
                         }
                         if (SUCCEEDED(hRes))
                         {
@@ -338,7 +374,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
                         }
                         if (SUCCEEDED(hRes))
                         {
-                            hRes = wsLighting->SetupEffects(lighting.vecEffects);
+                            hRes = wsLighting->SetupEffects(lighting.sEffects);
                         }
                         if (SUCCEEDED(hRes))
                         {
@@ -366,7 +402,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
                         }
                         if (SUCCEEDED(hRes))
                         {
-                            hRes = goveeLighting->SetupEffects(lighting.vecEffects);
+                            hRes = goveeLighting->SetupEffects(lighting.sEffects);
                         }
                         if (SUCCEEDED(hRes))
                         {
@@ -395,7 +431,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
             }
             if (SUCCEEDED(hRes))
             {
-                hRes = LoadWindowPosition(lightingDevice.get(), frameWindow.get(), sPanelGrid, iX, iY);
+                hRes = LoadWindowPosition(lightingDevice.get(), frameWindow.get(), sDevicePanelGrid, iX, iY);
             }
             if (SUCCEEDED(hRes))
             {
@@ -406,7 +442,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
             }
             if (SUCCEEDED(hRes))
             {
-                hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+                hRes = cShell.DevicesPane().AttachWindow(frameWindow.get(), iX, iY);
                 if (SUCCEEDED(hRes))
                 {
                     frameWindow.release();
@@ -626,7 +662,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
 #endif
 
     // Add the shared manual-color panel after its target devices have been registered.
-    hRes = CreateSharedManualColorControlWindow(sPanelGrid);
+    hRes = CreateSharedManualColorControlWindow(sColorPanelGrid);
     if (FAILED(hRes))
     {
         return hRes;
@@ -672,7 +708,7 @@ static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
         return hRes;
     }
 
-    cWndMgr.Show();
+    cShell.Show();
     return hRes;
 }
 
@@ -680,6 +716,8 @@ static VOID Finalize() noexcept
 {
     cTickThread.Stop();
     cAudioCapture.Finalize();
+    cShell.Finalize();
+    vecEffectPreviews.clear();
     cSharedManualColorControlWindow.reset();
     for (const std::unique_ptr<CAudioLightNodeDevice> &nodeDevice : vecAudioLightNodeDevices)
     {
@@ -690,7 +728,6 @@ static VOID Finalize() noexcept
     vecGoveeStripDevices.clear();
     vecMonitors.clear();
     cAudioProcessors.Clear();
-    cWndMgr.Finalize();
 }
 
 static VOID TimerTick() noexcept
@@ -708,6 +745,11 @@ static VOID TimerTick() noexcept
     for (const auto &lighting : vecLighting)
     {
         lighting->TimerTick();
+    }
+
+    for (const auto &effectPreview : vecEffectPreviews)
+    {
+        effectPreview->TimerTick();
     }
 }
 
@@ -736,14 +778,19 @@ static VOID OnAudioData(_In_ const float *lpfPCM, _In_ UINT32 ulSamplesCount, _I
 
     for (const auto &lighting : vecLighting)
     {
-        lighting->Process();
+        lighting->Process(sFrame);
+    }
+
+    for (const auto &effectPreview : vecEffectPreviews)
+    {
+        effectPreview->Process(sFrame, GetCurrentTimeMs());
     }
 }
 
 static VOID OnErrorCallback(_In_ HRESULT hRes)
 {
-    ErrorMessageBoxW(cWndMgr.GetHwnd(), L"An error occurred while capturing audio.", L"Audio Light Streamer", hRes);
-    cWndMgr.RequestShutdown(hRes);
+    ErrorMessageBoxW(cShell.GetHwnd(), L"An error occurred while capturing audio.", L"Audio Light Streamer", hRes);
+    cShell.RequestShutdown(hRes);
 }
 
 static HRESULT CreateSpectrumColorAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
@@ -792,7 +839,7 @@ static HRESULT CreateSpectrumColorAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid
         return hRes;
     }
 
-    hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+    hRes = cShell.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for spectrum color audio processor.", L"Audio Light Streamer", hRes);
@@ -844,7 +891,7 @@ static HRESULT CreateBandSpectrumAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
         return hRes;
     }
 
-    hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+    hRes = cShell.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for band spectrum audio processor.", L"Audio Light Streamer", hRes);
@@ -905,7 +952,7 @@ static HRESULT CreateTrebleStrobeAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
         return hRes;
     }
 
-    hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+    hRes = cShell.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for treble strobe audio processor.", L"Audio Light Streamer", hRes);
@@ -968,7 +1015,7 @@ static HRESULT CreateAudioAnalysisMonitor(_Inout_ PanelGrid_t &sPanelGrid)
         return hRes;
     }
 
-    hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+    hRes = cShell.AudioPane().AttachWindow(frameWindow.get(), iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for audio analysis monitor.", L"Audio Light Streamer", hRes);
@@ -1023,14 +1070,14 @@ static HRESULT CreateSharedManualColorControlWindow(_Inout_ PanelGrid_t &sPanelG
         return hRes;
     }
 
-    hRes = LoadWindowPositionCommon(cSharedManualColorControlWindow->LoadWindowPosition(iX, iY), frameWindow.get(), sPanelGrid, iX, iY);
+    hRes = LoadWindowPositionCommon(S_OK, frameWindow.get(), sPanelGrid, iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to load window position for shared manual color control.", L"Audio Light Streamer", hRes);
         return hRes;
     }
 
-    hRes = cWndMgr.AttachWindow(frameWindow.get(), iX, iY);
+    hRes = cShell.ColorPane().AttachWindow(frameWindow.get(), iX, iY);
     if (FAILED(hRes))
     {
         ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for shared manual color control.", L"Audio Light Streamer", hRes);
@@ -1041,65 +1088,126 @@ static HRESULT CreateSharedManualColorControlWindow(_Inout_ PanelGrid_t &sPanelG
     return S_OK;
 }
 
+static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept
+{
+    const LPCSTR *lpszEffectIds;
+    SIZE_T nEffectCount;
+    INT iX, iY;
+
+    lpszEffectIds = CLightingEffectDirector::GetKnownEffectIds(nEffectCount);
+    try
+    {
+        vecEffectPreviews.reserve(nEffectCount);
+        for (SIZE_T nEffect = 0; nEffect < nEffectCount; nEffect++)
+        {
+            std::unique_ptr<CEffectPreviewWindow> cEffectPreview = std::make_unique<CEffectPreviewWindow>(lpszEffectIds[nEffect]);
+            std::unique_ptr<CTUiFrameWindow> frameWindow;
+            HRESULT hRes;
+
+            if (IsBuiltInAudioProcessorEffect(lpszEffectIds[nEffect]) != FALSE)
+            {
+                continue;
+            }
+            hRes = cEffectPreview->Initialize(cAudioProcessors, GetAppConfig(), static_cast<ULONGLONG>(nEffect + 1));
+
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
+            hRes = TranslateToHresult([&]()
+            {
+                frameWindow = std::make_unique<CTUiFrameWindow>(cEffectPreview.get());
+            });
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
+            hRes = LoadWindowPositionCommon(S_OK, frameWindow.get(), sPanelGrid, iX, iY);
+            if (SUCCEEDED(hRes))
+            {
+                hRes = cShell.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
+            }
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
+            frameWindow.release();
+            vecEffectPreviews.push_back(std::move(cEffectPreview));
+        }
+    }
+    catch (const std::bad_alloc &)
+    {
+        return E_OUTOFMEMORY;
+    }
+    return S_OK;
+}
+
 static HRESULT LoadWindowPosition(_In_ CBaseAudioProcessor *lpAudioProc, _In_ CTUiWindow *lpAttachedWindow,
                                   _Inout_ PanelGrid_t &sPanelGrid, _Out_ INT &iX, _Out_ INT &iY)
 {
-    return LoadWindowPositionCommon(lpAudioProc->LoadWindowPosition(iX, iY), lpAttachedWindow, sPanelGrid, iX, iY);
+    UNREFERENCED_PARAMETER(lpAudioProc);
+    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
 }
 
 static HRESULT LoadWindowPosition(_In_ CBaseMonitor *lpMonitor, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
                                   _Out_ INT &iX, _Out_ INT &iY)
 {
-    return LoadWindowPositionCommon(lpMonitor->LoadWindowPosition(iX, iY), lpAttachedWindow, sPanelGrid, iX, iY);
+    UNREFERENCED_PARAMETER(lpMonitor);
+    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
 }
 
 static HRESULT LoadWindowPosition(_In_ CBaseLighting *lpLighting, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
                                   _Out_ INT &iX, _Out_ INT &iY)
 {
-    return LoadWindowPositionCommon(lpLighting->LoadWindowPosition(iX, iY), lpAttachedWindow, sPanelGrid, iX, iY);
+    UNREFERENCED_PARAMETER(lpLighting);
+    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
 }
 
 static HRESULT LoadWindowPositionCommon(_In_ HRESULT hRes, _In_ CTUiWindow *lpWnd, _Inout_ PanelGrid_t &sPanelGrid, _Inout_ INT &iX,
                                         _Inout_ INT &iY)
 {
-    INT iWidth, iHeight;
+    UNREFERENCED_PARAMETER(hRes);
 
-    iWidth = lpWnd->GetWidth();
-    iHeight = lpWnd->GetHeight();
-
-    if (FAILED(hRes))
-    {
-        if (hRes != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) && hRes != HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND))
-        {
-            return hRes;
-        }
-
-        if (sPanelGrid.iTotalCols - sPanelGrid.iCurrentX < iWidth)
-        {
-            sPanelGrid.iCurrentX = 0;
-            sPanelGrid.iCurrentY += sPanelGrid.iMaxRowHeight;
-            sPanelGrid.iMaxRowHeight = 0;
-        }
-        iX = sPanelGrid.iCurrentX;
-        iY = sPanelGrid.iCurrentY;
-    }
-
-    if (sPanelGrid.iTotalCols - iX < iWidth)
-    {
-        iX = (sPanelGrid.iTotalCols >= iWidth) ? sPanelGrid.iTotalCols - iWidth : 0;
-    }
-    if (sPanelGrid.iTotalRows - iY < iHeight)
-    {
-        iY = (sPanelGrid.iTotalRows >= iHeight) ? sPanelGrid.iTotalRows - iHeight : 0;
-    }
-
-    sPanelGrid.iCurrentX = iX + iWidth;
-    sPanelGrid.iCurrentY = iY;
-
-    if (iHeight > sPanelGrid.iMaxRowHeight)
-    {
-        sPanelGrid.iMaxRowHeight = iHeight;
-    }
-
+    iX = 0;
+    iY = sPanelGrid.iCurrentY;
+    sPanelGrid.iCurrentY += lpWnd->GetHeight();
     return S_OK;
+}
+
+static BOOL IsBuiltInAudioProcessorEffect(_In_z_ LPCSTR szEffectId) noexcept
+{
+    if (!szEffectId)
+    {
+        return FALSE;
+    }
+    return (strcmp(szEffectId, "spectrum-color") == 0 || strcmp(szEffectId, "band-spectrum") == 0 ||
+            strcmp(szEffectId, "treble-strobe") == 0) ? TRUE : FALSE;
+}
+
+static VOID CalculateDevicesPaneTerminalSize(_In_ const CConfig &sConfig, _Out_ INT &iColumns, _Out_ INT &iRows) noexcept
+{
+    static constexpr INT DEVICE_FRAME_WIDTH = 44;
+    static constexpr INT DEVICE_FRAME_HEIGHT = 5;
+    static constexpr INT DMX_FRAME_BASE_HEIGHT = 5;
+
+    iColumns = 1;
+    iRows = 1;
+    for (const CConfig::Device &sDevice : sConfig.m_vecDevices)
+    {
+        for (const CConfig::Lighting &sLighting : sDevice.vecLighting)
+        {
+            INT iFrameHeight = DEVICE_FRAME_HEIGHT;
+
+            if (sLighting.eType == CConfig::DeviceType::Dmx)
+            {
+                iFrameHeight = static_cast<INT>((std::max)(SIZE_T(1), sLighting.vecDmxFixtures.size()) * 2 + DMX_FRAME_BASE_HEIGHT);
+            }
+            iColumns = (std::max)(iColumns, DEVICE_FRAME_WIDTH);
+            iRows += iFrameHeight;
+        }
+    }
+    if (iRows > 1)
+    {
+        iRows--;
+    }
 }

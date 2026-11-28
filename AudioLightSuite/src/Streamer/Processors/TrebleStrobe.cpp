@@ -111,7 +111,7 @@ HRESULT CTrebleStrobeAudioProcessor::OnPostAttachEvent() noexcept
     lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
     if (lpFrameWindow)
     {
-        return lpFrameWindow->SetCaption(L"Treble Strobe Processor");
+        return lpFrameWindow->SetCaption(L"Treble Strobe");
     }
 
     return S_OK;

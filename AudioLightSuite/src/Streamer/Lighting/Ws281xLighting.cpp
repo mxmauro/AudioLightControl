@@ -1,4 +1,5 @@
 #include "Ws281xLighting.h"
+#include "Utils\Timer.h"
 
 // -----------------------------------------------------------------------------
 
@@ -6,67 +7,9 @@ CWs281xLighting::CWs281xLighting(_In_ const CAudioProcessors &cAudioProcessors) 
 {
 }
 
-HRESULT CWs281xLighting::SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept
+HRESULT CWs281xLighting::SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept
 {
-    CBaseAudioProcessor *lpStripProcessor = nullptr;
-    CBaseAudioProcessor *lpRgbProcessor = nullptr;
-    CBaseAudioProcessor *lpWhiteProcessor = nullptr;
-    CBaseAudioProcessor *lpUvProcessor = nullptr;
-
-    if (vecEffects.empty())
-    {
-        return E_INVALIDARG;
-    }
-    for (CConfig::DeviceEffect eEffect : vecEffects)
-    {
-        CBaseAudioProcessor *lpProcessor = m_cAudioProcessors.FindByType(CConfig::GetAudioProcessorType(eEffect));
-
-        if (!lpProcessor)
-        {
-            return E_NOT_SET;
-        }
-        if (!lpStripProcessor && lpProcessor->HasRGBStripColors() != FALSE)
-        {
-            lpStripProcessor = lpProcessor;
-        }
-        if (!lpRgbProcessor && lpProcessor->HasRGBColor() != FALSE)
-        {
-            lpRgbProcessor = lpProcessor;
-        }
-        if (!lpWhiteProcessor && lpProcessor->HasWhiteColor() != FALSE)
-        {
-            lpWhiteProcessor = lpProcessor;
-        }
-        if (!lpUvProcessor && lpProcessor->HasUVColor() != FALSE)
-        {
-            lpUvProcessor = lpProcessor;
-        }
-    }
-    if (lpStripProcessor)
-    {
-        m_lpAudioProcessor = lpStripProcessor;
-        m_eOutputMode = OutputMode::StripRgb;
-    }
-    else if (lpRgbProcessor)
-    {
-        m_lpAudioProcessor = lpRgbProcessor;
-        m_eOutputMode = OutputMode::Rgb;
-    }
-    else if (lpWhiteProcessor)
-    {
-        m_lpAudioProcessor = lpWhiteProcessor;
-        m_eOutputMode = OutputMode::White;
-    }
-    else if (lpUvProcessor)
-    {
-        m_lpAudioProcessor = lpUvProcessor;
-        m_eOutputMode = OutputMode::UV;
-    }
-    else
-    {
-        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    }
-    return S_OK;
+    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors, m_nStripLength, 0x2815);
 }
 
 HRESULT CWs281xLighting::SetupStripLength(_In_ USHORT nStripLength) noexcept
@@ -118,10 +61,11 @@ VOID CWs281xLighting::TimerTick() noexcept
     RenderStripPreview();
 }
 
-VOID CWs281xLighting::Process() noexcept
+VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     CBaseAudioProcessor::RGB sColor;
 
+    m_cEffectDirector.Process(sFrame, GetCurrentTimeMs());
     if ((!m_lpNodeDevice) || m_lpNodeDevice->IsConnected() == FALSE)
     {
         return;
@@ -131,12 +75,12 @@ VOID CWs281xLighting::Process() noexcept
         SendUniformColor(sColor);
         return;
     }
-    if (m_eOutputMode != OutputMode::StripRgb || m_vecStripColors.empty())
+    if (m_vecStripColors.empty())
     {
         return;
     }
 
-    m_lpAudioProcessor->GetRGBStripColors(m_vecStripColors.data(), m_vecStripColors.size());
+    m_cEffectDirector.GetStripColors(m_vecStripColors.data(), m_vecStripColors.size());
     for (SIZE_T i = 0; i < m_vecStripColors.size(); i++)
     {
         m_vecRgbBytes[i * 3] = static_cast<BYTE>(m_vecStripColors[i].uRed >> 8);
@@ -257,7 +201,7 @@ VOID CWs281xLighting::RenderStripPreview() noexcept
     CBaseAudioProcessor::RGB sColor;
     INT iWidth;
 
-    if ((!m_lpTerminalControl) || (!GetClientRegionHandle()) || (!m_lpAudioProcessor))
+    if ((!m_lpTerminalControl) || (!GetClientRegionHandle()))
     {
         return;
     }
@@ -275,12 +219,12 @@ VOID CWs281xLighting::RenderStripPreview() noexcept
         return;
     }
 
-    if (m_eOutputMode != OutputMode::StripRgb || m_vecPreviewColors.empty())
+    if (m_vecPreviewColors.empty())
     {
         return;
     }
 
-    m_lpAudioProcessor->GetRGBStripColors(m_vecPreviewColors.data(), m_vecPreviewColors.size());
+    m_cEffectDirector.GetStripColors(m_vecPreviewColors.data(), m_vecPreviewColors.size());
     for (INT iColumn = 0; iColumn < iWidth; iColumn++)
     {
         const SIZE_T nColorIndex = static_cast<SIZE_T>(iColumn) * m_vecPreviewColors.size() / static_cast<SIZE_T>(iWidth);

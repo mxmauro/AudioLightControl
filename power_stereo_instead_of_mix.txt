@@ -1,0 +1,23 @@
+// Fill independent time-domain buffers.
+leftWindow[i]  = leftSample[i]  * hann[i];
+rightWindow[i] = rightSample[i] * hann[i];
+
+// Perform two FFTs.
+fft(leftWindow, fftLeft);
+fft(rightWindow, fftRight);
+
+// Combine power spectra.
+for (std::size_t k = 0; k <= fftSize / 2; ++k) {
+    const float leftRe  = fftLeft[k].real();
+    const float leftIm  = fftLeft[k].imag();
+    const float rightRe = fftRight[k].real();
+    const float rightIm = fftRight[k].imag();
+
+    const float powerLeft =
+        leftRe * leftRe + leftIm * leftIm;
+
+    const float powerRight =
+        rightRe * rightRe + rightIm * rightIm;
+
+    power[k] = 0.5f * (powerLeft + powerRight);
+}

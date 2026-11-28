@@ -1,20 +1,21 @@
 {
-  "Debug": {
+  "debug-c3_supermini": {
     "build": {
       "compileArgs": [
         "-G",
         "Ninja",
         "-DPYTHON_DEPS_CHECKED=1",
-        "-DESP_PLATFORM=1",
+        "-DIDF_TARGET=esp32c3",
         "-DIDF_TARGET=esp32c3"
       ],
       "ninjaArgs": [],
-      "buildDirectoryPath": "${workspaceFolder}/build/debug",
+      "buildDirectoryPath": "${workspaceFolder}/build/debug/c3_supermini",
       "sdkconfigDefaults": [
         "sdkconfig.defaults",
-        "sdkconfig.debug"
+        "sdkconfig.debug",
+        "boards/esp32_c3_supermini.defaults"
       ],
-      "sdkconfigFilePath": "debug/sdkconfig"
+      "sdkconfigFilePath": "build/debug/c3_supermini/sdkconfig"
     },
     "env": {},
     "idfTarget": "esp32c3",
@@ -32,26 +33,96 @@
       "postFlash": ""
     }
   },
-  "Release": {
+  "debug-s3_zero": {
     "build": {
       "compileArgs": [
         "-G",
         "Ninja",
         "-DPYTHON_DEPS_CHECKED=1",
-        "-DESP_PLATFORM=1",
+        "-DIDF_TARGET=esp32s3",
+        "-DIDF_TARGET=esp32c3"
+      ],
+      "ninjaArgs": [],
+      "buildDirectoryPath": "${workspaceFolder}/build/debug/s3_zero",
+      "sdkconfigDefaults": [
+        "sdkconfig.defaults",
+        "sdkconfig.debug",
+        "boards/esp32_s3_zero.defaults"
+      ],
+      "sdkconfigFilePath": "build/debug/s3_zero/sdkconfig"
+    },
+    "env": {},
+    "idfTarget": "esp32s3",
+    "flashBaudRate": "",
+    "monitorBaudRate": "115200",
+    "openOCD": {
+      "debugLevel": -1,
+      "configs": [],
+      "args": []
+    },
+    "tasks": {
+      "preBuild": "",
+      "preFlash": "",
+      "postBuild": "",
+      "postFlash": ""
+    }
+  },
+  "release-c3_supermini": {
+    "build": {
+      "compileArgs": [
+        "-G",
+        "Ninja",
+        "-DPYTHON_DEPS_CHECKED=1",
+        "-DIDF_TARGET=esp32c3",
         "-DIDF_TARGET=esp32c3",
         "-DCMAKE_BUILD_TYPE=Release"
       ],
       "ninjaArgs": [],
-      "buildDirectoryPath": "${workspaceFolder}/build/release",
+      "buildDirectoryPath": "${workspaceFolder}/build/release/c3_supermini",
       "sdkconfigDefaults": [
         "sdkconfig.defaults",
-        "sdkconfig.release"
+        "sdkconfig.release",
+        "boards/esp32_c3_supermini.defaults"
       ],
-      "sdkconfigFilePath": "release/sdkconfig"
+      "sdkconfigFilePath": "build/release/c3_supermini/sdkconfig"
     },
     "env": {},
     "idfTarget": "esp32c3",
+    "flashBaudRate": "",
+    "monitorBaudRate": "115200",
+    "openOCD": {
+      "debugLevel": 0,
+      "configs": [],
+      "args": []
+    },
+    "tasks": {
+      "preBuild": "",
+      "preFlash": "",
+      "postBuild": "",
+      "postFlash": ""
+    }
+  },
+  "release-s3_zero": {
+    "build": {
+      "compileArgs": [
+        "-G",
+        "Ninja",
+        "-DPYTHON_DEPS_CHECKED=1",
+        "-DIDF_TARGET=esp32s3",
+        "-DIDF_TARGET=esp32c3",
+        "-DCMAKE_BUILD_TYPE=Release"
+      ],
+      "ninjaArgs": [],
+      "buildDirectoryPath": "${workspaceFolder}/build/release/s3_zero",
+      "sdkconfigDefaults": [
+        "sdkconfig.defaults",
+        "sdkconfig.release",
+        "boards/esp32_s3_zero.defaults"
+      ],
+      "sdkconfigFilePath": "build/release/s3_zero/sdkconfig"
+    },
+    "env": {},
+    "idfTarget": "esp32s3",
     "flashBaudRate": "",
     "monitorBaudRate": "115200",
     "openOCD": {

@@ -25,6 +25,12 @@
     <Filter Include="Header Files\Lighting">
       <UniqueIdentifier>{E901D1AB-04C8-42B1-A36C-8785F5CE3DB9}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Effects">
+      <UniqueIdentifier>{DDCCC84D-C5D1-4B65-8BA0-A0CBACCD511E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Effects">
+      <UniqueIdentifier>{A0E4C5B6-FA78-425D-A89D-9A15C014D1E9}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Processors">
       <UniqueIdentifier>{8BBB93DC-D6E6-4CC9-85C0-C71015A7E2B3}</UniqueIdentifier>
     </Filter>
@@ -114,6 +120,9 @@
     <ClCompile Include="Devices\AudioLightNodeDevice.cpp">
       <Filter>Source Files\Devices</Filter>
     </ClCompile>
+    <ClCompile Include="Effects\LightingEffects.cpp">
+      <Filter>Source Files\Effects</Filter>
+    </ClCompile>
     <ClCompile Include="Lighting\DmxLighting.cpp">
       <Filter>Source Files\Lighting</Filter>
     </ClCompile>
@@ -122,6 +131,12 @@
     </ClCompile>
     <ClCompile Include="Devices\GoveeStripDevice.cpp">
       <Filter>Source Files\Devices</Filter>
+    </ClCompile>
+    <ClCompile Include="EffectPreviewWindow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FourPaneShell.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Lighting\Rgb5050Lighting.cpp">
       <Filter>Source Files\Lighting</Filter>
@@ -240,6 +255,9 @@
     <ClInclude Include="Devices\AudioLightNodeDevice.h">
       <Filter>Header Files\Devices</Filter>
     </ClInclude>
+    <ClInclude Include="Effects\LightingEffects.h">
+      <Filter>Header Files\Effects</Filter>
+    </ClInclude>
     <ClInclude Include="Lighting\DmxLighting.h">
       <Filter>Header Files\Lighting</Filter>
     </ClInclude>
@@ -248,6 +266,12 @@
     </ClInclude>
     <ClInclude Include="Devices\GoveeStripDevice.h">
       <Filter>Header Files\Devices</Filter>
+    </ClInclude>
+    <ClInclude Include="EffectPreviewWindow.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FourPaneShell.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Lighting\Rgb5050Lighting.h">
       <Filter>Header Files\Lighting</Filter>

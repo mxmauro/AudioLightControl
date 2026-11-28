@@ -228,6 +228,11 @@ HRESULT ExtractFeatures() noexcept
 
     // Done
     fwprintf(stdout, L"Feature file generated successfully.\n");
+    if (sAnalysisResults.fBpmConfidence > 0.0f)
+    {
+        fwprintf(stdout, L"Detected tempo: %.1f BPM (confidence %.2f).\n", sAnalysisResults.fBpm,
+                 sAnalysisResults.fBpmConfidence);
+    }
     return S_OK;
 }
 

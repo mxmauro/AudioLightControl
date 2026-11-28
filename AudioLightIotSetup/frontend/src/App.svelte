@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Client, InputConfig, LightingConfig } from '@mxmauro/iot-comm.js';
+import type { Client } from '@mxmauro/iot-comm.js';
 import { createToaster, LocaleProvider, Toast } from '@skeletonlabs/skeleton-svelte';
 import { Events, Window } from '@wailsio/runtime';
 import { onMount } from 'svelte';
@@ -7,7 +7,8 @@ import { CloseControlService } from './bindings/AudioLightIotSetup/app';
 import FingerprintDialog from './components/FingerprintDialog.svelte';
 import TopBar from './components/TopBar.svelte';
 import WorkspaceShell, { type View } from './components/WorkspaceShell.svelte';
-import { connectClient } from './lib/session';
+import { AudioLightClient, type InputConfig, type LightingConfig } from './lib/audiolight/client';
+import { checkDeviceCompatibility, connectClient } from './lib/session';
 import { errorNotice, type Notice } from './lib/ui';
 import ChangeCredentialsPage from './pages/ChangeCredentialsPage.svelte';
 import ConnectionPage from './pages/ConnectionPage.svelte';
@@ -30,6 +31,7 @@ type LeaveGuard = () => Promise<boolean>;
 const toaster = createToaster({ placement: 'bottom-end', duration: 5000 });
 
 let client = $state<Client | null>(null);
+let audioLightClient = $state<AudioLightClient | null>(null);
 let disconnectingClient = $state<Client | null>(null);
 let activeView = $state<View>('lighting');
 let busy = $state(false);
@@ -47,7 +49,7 @@ const confirmFingerprint = (fingerprint: string, changed: boolean): Promise<bool
 	return new Promise((resolve) => (fingerprintRequest = { fingerprint, changed, resolve }));
 };
 
-const readConfiguration = async (activeClient: Client): Promise<{ input: InputConfig; lighting: LightingConfig }> => {
+const readConfiguration = async (activeClient: AudioLightClient): Promise<{ input: InputConfig; lighting: LightingConfig }> => {
 	const [input, lighting] = await Promise.all([activeClient.getInputConfigCommand(), activeClient.getLightingConfigCommand()]);
 	return { input, lighting };
 };
@@ -57,8 +59,12 @@ const refreshConfiguration = async (): Promise<void> => {
 		throw new Error('No active device session.');
 	}
 	const activeClient = client;
-	const configuration = await readConfiguration(activeClient);
-	if (client === activeClient) {
+	if (!audioLightClient) {
+		throw new Error('No active AudioLight device session.');
+	}
+	const activeAudioLightClient = audioLightClient;
+	const configuration = await readConfiguration(activeAudioLightClient);
+	if (client === activeClient && audioLightClient === activeAudioLightClient) {
 		inputConfiguration = configuration.input;
 		lightingConfiguration = configuration.lighting;
 	}
@@ -111,25 +117,29 @@ const connect = async (host: string, username: string, privateKey: ArrayBuffer):
 	// Establish the device session, then keep global UI state aligned with its lifetime and credential policy.
 	busy = true;
 	try {
+		await checkDeviceCompatibility(host);
 		const nextClient = await connectClient(host, username, privateKey, confirmFingerprint);
+		const nextAudioLightClient = new AudioLightClient(nextClient);
 		let configuration: { input: InputConfig; lighting: LightingConfig };
 		try {
-			configuration = await readConfiguration(nextClient);
+			configuration = await readConfiguration(nextAudioLightClient);
 		} catch (error) {
 			try {
 				await nextClient.close();
 			} catch {
-				// A failed configuration read can already have closed the temporary session.
+				/* A failed read can close the temporary session. */
 			}
 			throw error;
 		}
 		client = nextClient;
+		audioLightClient = nextAudioLightClient;
+		isAdministrator = nextClient.isAdmin;
 		inputConfiguration = configuration.input;
 		lightingConfiguration = configuration.lighting;
-		isAdministrator = nextClient.isAdmin;
 		nextClient.on('close', (event) => {
 			if (client === nextClient) {
 				client = null;
+				audioLightClient = null;
 				isAdministrator = false;
 				inputConfiguration = null;
 				lightingConfiguration = null;
@@ -145,6 +155,7 @@ const connect = async (host: string, username: string, privateKey: ArrayBuffer):
 		}
 	} catch (error) {
 		isAdministrator = false;
+		audioLightClient = null;
 		inputConfiguration = null;
 		lightingConfiguration = null;
 		showNotice(errorNotice(error));
@@ -155,7 +166,7 @@ const connect = async (host: string, username: string, privateKey: ArrayBuffer):
 
 const disconnect = async (): Promise<void> => {
 	// Close the active session and return the workspace to its connection state.
-	if (!client || !(await canLeave())) {
+	if (!client || firmwareUploading) {
 		return;
 	}
 	const activeClient = client;
@@ -165,6 +176,7 @@ const disconnect = async (): Promise<void> => {
 		await activeClient.close();
 		if (client === activeClient) {
 			client = null;
+			audioLightClient = null;
 			isAdministrator = false;
 			inputConfiguration = null;
 			lightingConfiguration = null;
@@ -191,6 +203,7 @@ const reboot = async (): Promise<void> => {
 		await activeClient.rebootCommand();
 		if (client === activeClient) {
 			client = null;
+			audioLightClient = null;
 			isAdministrator = false;
 			inputConfiguration = null;
 			lightingConfiguration = null;
@@ -225,6 +238,7 @@ const completeFirmwareUpgrade = async (): Promise<void> => {
 	} finally {
 		if (client === activeClient) {
 			client = null;
+			audioLightClient = null;
 			isAdministrator = false;
 			inputConfiguration = null;
 			lightingConfiguration = null;
@@ -266,9 +280,9 @@ onMount(() => {
 						This account must change its credentials before other device actions are available.
 					</p>
 				{/if}
-				{#if activeView === 'input' && inputConfiguration && lightingConfiguration}
+				{#if activeView === 'input' && audioLightClient && inputConfiguration && lightingConfiguration}
 					<InputConfigurationPage
-						{client}
+						client={audioLightClient}
 						{inputConfiguration}
 						{lightingConfiguration}
 						onconfigurationchange={(configuration) => (inputConfiguration = configuration)}
@@ -276,9 +290,9 @@ onMount(() => {
 						onnotice={showNotice}
 						{registerLeaveGuard}
 					/>
-				{:else if activeView === 'lighting' && inputConfiguration && lightingConfiguration}
+				{:else if activeView === 'lighting' && audioLightClient && inputConfiguration && lightingConfiguration}
 					<LightingConfigurationPage
-						{client}
+						client={audioLightClient}
 						{inputConfiguration}
 						{lightingConfiguration}
 						onconfigurationchange={(configuration) => (lightingConfiguration = configuration)}
@@ -288,8 +302,8 @@ onMount(() => {
 					/>
 				{:else if activeView === 'dmx-fixtures'}
 					<DmxFixturesEditorPage onnotice={showNotice} {registerLeaveGuard} />
-				{:else if activeView === 'hostname'}
-					<HostnamePage {client} onnotice={showNotice} />
+				{:else if activeView === 'hostname' && audioLightClient}
+					<HostnamePage client={audioLightClient} onnotice={showNotice} />
 				{:else if activeView === 'firmware-upgrade'}
 					<FirmwareUpgradePage
 						{client}

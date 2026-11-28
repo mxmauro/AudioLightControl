@@ -23,7 +23,7 @@ HRESULT CSpectrumColorAudioProcessor::OnPostAttachEvent() noexcept
     lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
     if (lpFrameWindow)
     {
-        return lpFrameWindow->SetCaption(L"Spectrum Color Processor");
+        return lpFrameWindow->SetCaption(L"Spectrum Color");
     }
 
     return S_OK;

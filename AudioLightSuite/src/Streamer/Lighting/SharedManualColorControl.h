@@ -27,6 +27,8 @@ public:
 
     VOID FirstRender() noexcept;
 
+    static INT GetFrameWidth() noexcept;
+    static INT GetFrameHeight() noexcept;
     INT GetDefaultWidth() const noexcept final;
     INT GetDefaultHeight() const noexcept final;
 
@@ -35,10 +37,16 @@ public:
 
 private:
     VOID RenderPalette() noexcept;
-    VOID RenderDeviceHeader() noexcept;
-    VOID RenderDeviceLine(_In_ INT iDeviceIndex) noexcept;
+    VOID RenderDeviceList() noexcept;
+    VOID RenderDeviceLine(_In_ INT iDeviceIndex, _In_ INT iRow) noexcept;
+    VOID RenderDeviceScrollButton(_In_ INT iRow, _In_ BOOL bUp, _In_ BOOL bEnabled) noexcept;
     VOID BroadcastAction(_In_ const ManualColorAction_t &sAction) noexcept;
+    BOOL HasDeviceListOverflow() const noexcept;
+    INT GetLastDeviceOffset() const noexcept;
+    static INT GetPaletteLeftColumn() noexcept;
+    static INT GetControlLeftColumn() noexcept;
 
 private:
     std::vector<DeviceEntry_t> m_vecDevices;
+    INT m_iDeviceOffset{ 0 };
 };

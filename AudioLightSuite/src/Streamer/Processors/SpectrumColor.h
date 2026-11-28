@@ -104,7 +104,7 @@ public:
 
     INT GetDefaultWidth() const noexcept final
     {
-        return 42;
+        return 44;
     }
 
     INT GetDefaultHeight() const noexcept final

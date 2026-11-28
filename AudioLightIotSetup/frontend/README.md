@@ -18,7 +18,7 @@ unexpected fingerprint change is rejected. Use **Forget device trust** before in
 ## Supported setup actions
 
 - Configure reset-button and IR-receiver GPIO inputs, including disconnected inputs.
-- Configure up to two ordered lighting outputs: RGB5050, WS281x strips with an optional mirror output, and at most one 128-channel DMX universe with up to 16 fixtures.
+- Configure up to two ordered lighting outputs: RGB5050, WS281x strips with required primary and mirror GPIOs, and at most one 128-channel DMX universe with up to 16 fixtures.
 - Validate GPIO assignments across input and lighting settings, require confirmation before saving lighting settings, then reboot explicitly to activate saved changes.
 - Set the device mDNS hostname and manage users, including credential creation, reset, deletion, and self-service credential change.
 
@@ -26,5 +26,6 @@ Board-specific GPIO availability remains firmware-controlled and is reported as 
 
 ## iot-comm.js package note
 
-The frontend temporarily uses the local `mxmauro-iot-comm.js-0.3.1.tgz` package from the shared JavaScript libraries directory until
-that release is published. It supplies the AudioLightNode V2 input, lighting, raw DMX, raw WS281x, and reboot commands.
+The frontend uses the local `mxmauro-iot-comm.js-0.4.0.tgz` package for secure sessions, user management, OTA, generic reboot, and
+the unauthenticated version probe. AudioLightNode input, lighting, hostname, and raw-lighting protocol codecs live in the frontend's
+`src/lib/audiolight/` module. A device must identify itself as AudioLightNode and report v0.2.0 or later before authentication.

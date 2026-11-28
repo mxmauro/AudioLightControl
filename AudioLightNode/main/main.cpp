@@ -1,3 +1,4 @@
+#include "sdkconfig.h"
 #include "ir_codes.h"
 #include "ir/receiver.h"
 #include "iot_comm/utils/network.h"
@@ -6,15 +7,18 @@
 #include "utils/hsv.h"
 #include "utils/rgb.h"
 #include <assert.h>
+#include <cJSON.h>
 #include <inttypes.h>
 #include <esp_mac.h>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_err.h>
 #include <esp_log.h>
 #include <esp_system.h>
 #include <iot_comm/captive_portal/captive_portal.h>
 #include <iot_comm/iot_comm.h>
 #include <iot_comm/crypto/sha.h>
+#include <iot_comm/http/helpers.h>
 #include <iot_comm/ota/ota.h>
 #include <iot_comm/provisioning/wifi.h>
 #include <iot_comm/utils/binary.h>
@@ -36,11 +40,11 @@ static const char* TAG = "MAIN";
 #define CMD_SET_RAW_DMX_CHANNEL_DATA 4
 #define CMD_SET_RAW_WS281X_RGB_DATA  5
 #define CMD_SET_MDNS_HOSTNAME        0x7000
-#define CMD_GET_INPUT_CONFIG    0x7001
-#define CMD_SET_INPUT_CONFIG    0x7002
-#define CMD_GET_LIGHTING_CONFIG 0x7003
-#define CMD_SET_LIGHTING_CONFIG 0x7004
-#define CMD_REBOOT              0x7005
+#define CMD_GET_INPUT_CONFIG         0x7001
+#define CMD_SET_INPUT_CONFIG         0x7002
+#define CMD_GET_LIGHTING_CONFIG      0x7003
+#define CMD_SET_LIGHTING_CONFIG      0x7004
+
 #define SETUP_TASK_STACK_SIZE   8192
 
 // -----------------------------------------------------------------------------
@@ -50,7 +54,9 @@ static RunOnce_t resetOnce = RUN_ONCE_INIT_STATIC;
 static Mutex appStateMtx;
 static RWMutex configRwMtx;
 
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 static uint32_t onboardLedTimerCounter = 0;
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 
 static NVSStorage storage;
 static bool mdnsHttpServiceRegistered = false;
@@ -84,6 +90,9 @@ static void commStart();
 static void commStop();
 static bool commIsActive();
 
+static esp_err_t serveVersion(httpd_req_t* req);
+static esp_err_t serveDeviceInfo(httpd_req_t* req);
+
 static void onCustomCommand(IotCommEvent_t* event);
 static void onSetColorCmd(IotCommEvent_t* event);
 static void onFadeToColorCmd(IotCommEvent_t* event);
@@ -95,14 +104,15 @@ static void onGetInputConfigCmd(IotCommEvent_t* event);
 static void onSetInputConfigCmd(IotCommEvent_t* event);
 static void onGetLightingConfigCmd(IotCommEvent_t* event);
 static void onSetLightingConfigCmd(IotCommEvent_t* event);
-static void onRebootCmd(IotCommEvent_t* event);
 
 static esp_err_t getDefaultHostname(char hostname[MAX_HOSTNAME_LEN + 1]);
 
 static void registerMdnsHttpService();
 static void unregisterMdnsHttpService();
 
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 static void onboardLedTimer(TimerHandle_t xTimer);
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 
 static void resetButtonPressedHandler(void* ctx);
 
@@ -117,7 +127,6 @@ static void setOutputColor(uint8_t target, uint16_t r, uint16_t g, uint16_t b);
 static void fadeOutputColor(uint8_t target, uint16_t r, uint16_t g, uint16_t b, uint32_t ms);
 static void setAndFadeOutputColor(uint8_t target, uint16_t rStart, uint16_t gStart, uint16_t bStart, uint16_t rEnd, uint16_t gEnd,
                                   uint16_t bEnd, uint32_t ms);
-static void rebootAfterCommand(Task_t task, void* arg);
 
 // -----------------------------------------------------------------------------
 
@@ -152,17 +161,19 @@ static void setupTask(Task_t task, void*)
     Config_t config;
     IotCommConfig_t iotCommConfig;
     WifiMgrConfig_t wifiConfig;
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
     TimerHandle_t onboardLedTimerHandle;
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
     uint8_t mac[6];
 
     // Load and validate configuration before claiming configured GPIO roles.
     ESP_ERROR_CHECK(configLoad(&config));
 
-    if (ONBOARD_LED_GPIO_PIN != GPIO_NUM_NC)
-    {
-        ESP_ERROR_CHECK(gpioPinManagerClaim(ONBOARD_LED_GPIO_PIN, GpioPinUseOutput, "onboard LED"));
-        onboardLedInit(ONBOARD_LED_GPIO_PIN);
-    }
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    ESP_ERROR_CHECK(gpioPinManagerClaim(static_cast<gpio_num_t>(CONFIG_BOARD_LED_GPIO), GpioPinUseOutput, "onboard LED"));
+    onboardLedInit();
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+
     if (config.input.resetGpioPin != GPIO_NUM_NC)
     {
         ESP_ERROR_CHECK(gpioPinManagerClaim(config.input.resetGpioPin, GpioPinUseInput, "reset button"));
@@ -178,6 +189,7 @@ static void setupTask(Task_t task, void*)
 
     iotCommConfig = iotCommDefaultConfig();
     iotCommConfig.handler = iotCommEventHandler;
+    iotCommConfig.rateLimit.maxRequestsPerWindow = IOTCOMM_DEFAULT_MAX_RATE_LIMIT_REQUESTS_COUNT;
     iotCommConfig.storage.load = loadFromStorage;
     iotCommConfig.storage.save = saveToStorage;
     ESP_ERROR_CHECK(iotCommInit(&iotCommConfig));
@@ -197,11 +209,10 @@ static void setupTask(Task_t task, void*)
         startProvisioning();
     }
 
-    if (ONBOARD_LED_GPIO_PIN != GPIO_NUM_NC)
-    {
-        onboardLedTimerHandle = xTimerCreate("onboardLedTimer", pdMS_TO_TICKS(500), pdTRUE, nullptr, onboardLedTimer);
-        xTimerStart(onboardLedTimerHandle, 0);
-    }
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    onboardLedTimerHandle = xTimerCreate("onboardLedTimer", pdMS_TO_TICKS(500), pdTRUE, nullptr, onboardLedTimer);
+    xTimerStart(onboardLedTimerHandle, 0);
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 
     taskDetach(task);
     vTaskDelete(nullptr);
@@ -464,11 +475,30 @@ static esp_err_t saveToStorage(IotCommStorageItemType_t itemType, const void* da
 static void commStart()
 {
     IotCommServerConfig_t iotCommServerConfig;
+    IotCommCORSConfig_t cors;
+    IotCommHttpEndpoint_t extraUriHandlers[2];
     esp_err_t err;
+
+    memset(extraUriHandlers, 0, sizeof(extraUriHandlers));
+    extraUriHandlers[0].uri = "/version";
+    extraUriHandlers[0].method = HTTP_GET;
+    extraUriHandlers[0].handler = serveVersion;
+    extraUriHandlers[0].rateLimit = true;
+
+    extraUriHandlers[1].uri = "/device/info";
+    extraUriHandlers[1].method = HTTP_GET;
+    extraUriHandlers[1].handler = serveDeviceInfo;
+    extraUriHandlers[1].rateLimit = true;
+
+    cors = iotCommDefaultCORSConfig();
 
     iotCommServerConfig = iotCommDefaultServerConfig();
     iotCommServerConfig.udpListenPort = 32888;
     iotCommServerConfig.maxPacketSize = 4096;
+    iotCommServerConfig.cors = &cors;
+    iotCommServerConfig.extraUriHandlers = extraUriHandlers;
+    iotCommServerConfig.extraUriHandlersCount = sizeof(extraUriHandlers) / sizeof(extraUriHandlers[0]);
+
     err = iotCommStartServer(&iotCommServerConfig);
     if (err != ESP_OK)
     {
@@ -488,6 +518,161 @@ static void commStop()
 static bool commIsActive()
 {
     return iotCommIsServerRunning();
+}
+
+static esp_err_t serveVersion(httpd_req_t* req)
+{
+    cJSON *root = nullptr;
+    char *jsonText = nullptr;
+    const esp_app_desc_t *app = nullptr;
+    esp_err_t err;
+
+    app = esp_app_get_description();
+
+    // Create JSON response
+    root = cJSON_CreateObject();
+    if (!root)
+    {
+error_no_mem:
+        err = ESP_ERR_NO_MEM;
+        goto done;
+    }
+
+    // Add project and version information
+    if (!(cJSON_AddStringToObject(root, "project", app->project_name) &&
+          cJSON_AddStringToObject(root, "version", app->version)))
+    {
+        goto error_no_mem;
+    }
+
+    // Convert JSON to string
+    jsonText = cJSON_PrintUnformatted(root);
+    if (!jsonText)
+    {
+        goto error_no_mem;
+    }
+
+    // Send response
+    err = httpd_resp_set_type(req, "application/json");
+    if (err == ESP_OK)
+    {
+        err = httpd_resp_send(req, jsonText, HTTPD_RESP_USE_STRLEN);
+    }
+
+done:
+    err = httpSendInternalErrorResponse(req, err, nullptr);
+    if (err != ESP_OK)
+    {
+        ESP_LOGD(TAG, "Version request failed. Error: %d.", err);
+    }
+
+    // Cleanup
+    if (jsonText)
+    {
+        free(jsonText);
+    }
+    if (root)
+    {
+        cJSON_Delete(root);
+    }
+
+    // Done
+    return err;
+}
+
+static esp_err_t serveDeviceInfo(httpd_req_t* req)
+{
+    cJSON *root = nullptr;
+    cJSON *gpioObj = nullptr;
+    cJSON *reservedGpios = nullptr;
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    cJSON *item = nullptr;
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    char *jsonText = nullptr;
+    esp_err_t err;
+
+    // Create JSON response
+    root = cJSON_CreateObject();
+    if (!root) {
+error_no_mem:
+        err = ESP_ERR_NO_MEM;
+        goto done;
+    }
+
+    // Add device name
+    if (!cJSON_AddStringToObject(root, "device", CONFIG_BOARD_NAME))
+    {
+        goto error_no_mem;
+    }
+
+    // Add GPIO information
+    gpioObj = cJSON_AddObjectToObject(root, "gpio");
+    if (!gpioObj)
+    {
+        goto error_no_mem;
+    }
+
+    // Add GPIO count
+    if (!cJSON_AddNumberToObject(gpioObj, "count", static_cast<double>(GPIO_NUM_MAX)))
+    {
+        goto error_no_mem;
+    }
+
+    // Add reserved GPIOs
+    reservedGpios = cJSON_AddArrayToObject(gpioObj, "reserved");
+    if (!reservedGpios)
+    {
+        goto error_no_mem;
+    }
+
+    // Add onboard LED GPIO if applicable
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+    item = cJSON_CreateNumber(CONFIG_BOARD_LED_GPIO);
+    if (!item)
+    {
+        goto error_no_mem;
+    }
+    if (!cJSON_AddItemToArray(reservedGpios, item))
+    {
+        cJSON_Delete(item);
+        goto error_no_mem;
+    }
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
+
+    // Convert JSON to string
+    jsonText = cJSON_PrintUnformatted(root);
+    if (!jsonText)
+    {
+        err = ESP_ERR_NO_MEM;
+        goto done;
+    }
+
+    // Send response
+    err = httpd_resp_set_type(req, "application/json");
+    if (err == ESP_OK)
+    {
+        err = httpd_resp_send(req, jsonText, HTTPD_RESP_USE_STRLEN);
+    }
+
+done:
+    err = httpSendInternalErrorResponse(req, err, nullptr);
+    if (err != ESP_OK)
+    {
+        ESP_LOGD(TAG, "Device info request failed. Error: %d.", err);
+    }
+
+    // Cleanup
+    if (jsonText)
+    {
+        free(jsonText);
+    }
+    if (root)
+    {
+        cJSON_Delete(root);
+    }
+
+    // Done
+    return err;
 }
 
 static void onCustomCommand(IotCommEvent_t* event)
@@ -536,10 +721,6 @@ static void onCustomCommand(IotCommEvent_t* event)
 
                 case CMD_SET_LIGHTING_CONFIG:
                     onSetLightingConfigCmd(event);
-                    return;
-
-                case CMD_REBOOT:
-                    onRebootCmd(event);
                     return;
 
                 default:
@@ -1034,38 +1215,6 @@ static void setAndFadeOutputColor(uint8_t target, uint16_t rStart, uint16_t gSta
     (void)lightingControllerSetAndFadeTo(target, rStart, gStart, bStart, rEnd, gEnd, bEnd, ms);
 }
 
-static void onRebootCmd(IotCommEvent_t* event)
-{
-    Task_t rebootTask;
-
-    if (!iotCommIsSessionUserAdmin(event->sessionHandle))
-    {
-        iotCommEventReplyWithError(event->sessionHandle, ESP_ERR_NOT_ALLOWED, "Insufficient privileges");
-        return;
-    }
-    if (event->command->dataLen != 0)
-    {
-        iotCommSessionClose(event->sessionHandle, WS_CLOSE_INVALID_PAYLOAD, "REBOOT command: Invalid packet");
-        return;
-    }
-
-    // Schedule the delayed restart before acknowledging a command that must take effect.
-    rebootTask = taskCreate(rebootAfterCommand, "reboot", 2048, nullptr, 1, tskNO_AFFINITY);
-    if (!rebootTask)
-    {
-        iotCommEventReplyWithError(event->sessionHandle, ESP_ERR_NO_MEM, "Unable to schedule reboot");
-        return;
-    }
-
-    iotCommEventReplyWithError(event->sessionHandle, ESP_OK, nullptr);
-}
-
-static void rebootAfterCommand(Task_t, void*)
-{
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    esp_restart();
-}
-
 static esp_err_t getDefaultHostname(char hostname[MAX_HOSTNAME_LEN + 1])
 {
     Sha256Context_t sha256Ctx;
@@ -1131,6 +1280,7 @@ static void unregisterMdnsHttpService()
     }
 }
 
+#if CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 static void onboardLedTimer(TimerHandle_t)
 {
     AutoRundownProtection rpResetLock(rpReset);
@@ -1140,14 +1290,23 @@ static void onboardLedTimer(TimerHandle_t)
         onboardLedTimerCounter = (onboardLedTimerCounter + 1) & 1;
         if (commIsActive())
         {
+#if CONFIG_BOARD_LED_TYPE_GPIO
             onboardLedSet(true);
+#elif CONFIG_BOARD_LED_TYPE_WS2812
+            onboardLedSet(true);
+#endif
         }
         else
         {
+#if CONFIG_BOARD_LED_TYPE_GPIO
             onboardLedSet(!!(onboardLedTimerCounter == 1));
+#elif CONFIG_BOARD_LED_TYPE_WS2812
+            onboardLedSet(!!(onboardLedTimerCounter == 1));
+#endif
         }
     }
 }
+#endif // CONFIG_BOARD_LED_TYPE_GPIO || CONFIG_BOARD_LED_TYPE_WS2812
 
 static void resetButtonPressedHandler(void*)
 {

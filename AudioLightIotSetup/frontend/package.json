@@ -34,7 +34,7 @@
 	},
 	"dependencies": {
 		"@lucide/svelte": "^1.63.0",
-		"@mxmauro/iot-comm.js": "^0.3.1",
+		"@mxmauro/iot-comm.js": "file:../../../../Javascript/libraries/iot-comm.js/mxmauro-iot-comm.js-0.4.0.tgz",
 		"@tailwindcss/vite": "^4.3.3",
 		"@wailsio/runtime": "^3.1.0",
 		"tailwindcss": "^4.3.3"

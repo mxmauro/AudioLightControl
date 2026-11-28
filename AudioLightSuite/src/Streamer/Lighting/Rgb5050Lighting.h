@@ -3,6 +3,7 @@
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
 #include "..\AppConfig.h"
+#include "..\Effects\LightingEffects.h"
 #include "Utils\RwMutex.h"
 #include <vector>
 
@@ -19,7 +20,7 @@ public:
     CRgb5050Lighting &operator=(_In_ const CRgb5050Lighting &) = delete;
     CRgb5050Lighting &operator=(_Inout_ CRgb5050Lighting &&) = delete;
 
-    HRESULT SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept;
+    HRESULT SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept;
     HRESULT SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, _In_ BYTE byLightingSlot) noexcept;
 
     LPCSTR GetType() const noexcept final
@@ -28,12 +29,12 @@ public:
     }
 
     VOID FirstRender() noexcept final;
-    VOID Process() noexcept final;
+    VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
     VOID TimerTick() noexcept final;
 
     INT GetDefaultWidth() const noexcept final
     {
-        return 31;
+        return 44;
     }
 
     INT GetDefaultHeight() const noexcept final
@@ -99,6 +100,7 @@ private:
 private:
     OutputMode m_eOutputMode{ OutputMode::None };
     CBaseAudioProcessor *m_lpAudioProcessor{ nullptr };
+    CLightingEffectDirector m_cEffectDirector;
     CAudioLightNodeDevice *m_lpNodeDevice{ nullptr };
     BYTE m_byLightingSlot{ 0 };
     CNodeLightingSubscription m_cNodeSubscription;

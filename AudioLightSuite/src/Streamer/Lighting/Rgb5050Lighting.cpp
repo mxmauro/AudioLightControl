@@ -8,59 +8,9 @@ CRgb5050Lighting::CRgb5050Lighting(_In_ const CAudioProcessors &cAudioProcessors
 {
 }
 
-HRESULT CRgb5050Lighting::SetupEffects(_In_ const std::vector<CConfig::DeviceEffect> &vecEffects) noexcept
+HRESULT CRgb5050Lighting::SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept
 {
-    CBaseAudioProcessor *lpRgbAudioProcessor = nullptr;
-    CBaseAudioProcessor *lpWhiteAudioProcessor = nullptr;
-    CBaseAudioProcessor *lpUVAudioProcessor = nullptr;
-
-    if (vecEffects.empty())
-    {
-        return E_INVALIDARG;
-    }
-
-    for (CConfig::DeviceEffect eEffect : vecEffects)
-    {
-        CBaseAudioProcessor *lpAudioProcessor = m_cAudioProcessors.FindByType(CConfig::GetAudioProcessorType(eEffect));
-
-        if (!lpAudioProcessor)
-        {
-            return E_NOT_SET;
-        }
-        if ((!lpRgbAudioProcessor) && lpAudioProcessor->HasRGBColor() != FALSE)
-        {
-            lpRgbAudioProcessor = lpAudioProcessor;
-        }
-        if ((!lpWhiteAudioProcessor) && lpAudioProcessor->HasWhiteColor() != FALSE)
-        {
-            lpWhiteAudioProcessor = lpAudioProcessor;
-        }
-        if ((!lpUVAudioProcessor) && lpAudioProcessor->HasUVColor() != FALSE)
-        {
-            lpUVAudioProcessor = lpAudioProcessor;
-        }
-    }
-
-    if (lpRgbAudioProcessor)
-    {
-        m_lpAudioProcessor = lpRgbAudioProcessor;
-        m_eOutputMode = OutputMode::Rgb;
-    }
-    else if (lpWhiteAudioProcessor)
-    {
-        m_lpAudioProcessor = lpWhiteAudioProcessor;
-        m_eOutputMode = OutputMode::White;
-    }
-    else if (lpUVAudioProcessor)
-    {
-        m_lpAudioProcessor = lpUVAudioProcessor;
-        m_eOutputMode = OutputMode::UV;
-    }
-    else
-    {
-        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    }
-    return S_OK;
+    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors, 0, 0x5050);
 }
 
 HRESULT CRgb5050Lighting::SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, _In_ BYTE byLightingSlot) noexcept
@@ -86,30 +36,26 @@ VOID CRgb5050Lighting::FirstRender() noexcept
     TimerTick();
 }
 
-VOID CRgb5050Lighting::Process() noexcept
+VOID CRgb5050Lighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     ULONGLONG ullNow;
     BYTE uAutoRed, uAutoGreen, uAutoBlue;
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
-    ULONG ulCurrentLuminance, ulNewLuminance;
     BOOL bSendCommand = FALSE;
 
     ullNow = GetCurrentTimeMs();
+    m_cEffectDirector.Process(sFrame, ullNow);
     if (!GetAutomaticRGB(uAutoRed, uAutoGreen, uAutoBlue))
     {
         return;
     }
-    ulNewLuminance = MathHelpers::GetLuminance(uAutoRed, uAutoGreen, uAutoBlue);
-
     {
         CRwMutex::CAutoExclusiveLock lock(m_cCurrentStateRwMutex);
 
         if (m_sCurrentState.bFixedIsActive == FALSE)
         {
             GetCurrentRGBNoLock(ullNow, &uCurrentRed, &uCurrentGreen, &uCurrentBlue);
-            ulCurrentLuminance = MathHelpers::GetLuminance(uCurrentRed, uCurrentGreen, uCurrentBlue);
-
-            if (ulNewLuminance > ulCurrentLuminance)
+            if (uAutoRed != uCurrentRed || uAutoGreen != uCurrentGreen || uAutoBlue != uCurrentBlue)
             {
                 m_sCurrentState.uRed = uAutoRed;
                 m_sCurrentState.uGreen = uAutoGreen;
@@ -289,42 +235,17 @@ HRESULT CRgb5050Lighting::ValidateNodeLightingConfiguration(_In_ const CIotCommC
 
 BOOL CRgb5050Lighting::GetAutomaticRGB(_Out_ BYTE &uRed, _Out_ BYTE &uGreen, _Out_ BYTE &uBlue) const noexcept
 {
-    _ASSERT(m_lpAudioProcessor);
+    CBaseAudioProcessor::RGB sColor;
 
-    switch (m_eOutputMode)
+    if (m_cEffectDirector.GetUniformColor(sColor) == FALSE)
     {
-        case OutputMode::Rgb:
-            {
-                CBaseAudioProcessor::RGB sColor = m_lpAudioProcessor->GetRGBColor();
-
-                uRed = static_cast<BYTE>(sColor.uRed >> 8);
-                uGreen = static_cast<BYTE>(sColor.uGreen >> 8);
-                uBlue = static_cast<BYTE>(sColor.uBlue >> 8);
-            }
-            return TRUE;
-
-        case OutputMode::White:
-            {
-                BYTE uWhite = static_cast<BYTE>(m_lpAudioProcessor->GetWhiteColor() >> 8);
-
-                uRed = uWhite;
-                uGreen = uWhite;
-                uBlue = uWhite;
-            }
-            return TRUE;
-
-        case OutputMode::UV:
-            {
-                BYTE uUV = static_cast<BYTE>(m_lpAudioProcessor->GetUVColor() >> 8);
-
-                uRed = static_cast<BYTE>((static_cast<USHORT>(uUV) * 6) / 10);
-                uGreen = 0;
-                uBlue = uUV;
-            }
-            return TRUE;
+        return FALSE;
     }
+    uRed = static_cast<BYTE>(sColor.uRed >> 8);
+    uGreen = static_cast<BYTE>(sColor.uGreen >> 8);
+    uBlue = static_cast<BYTE>(sColor.uBlue >> 8);
+    return TRUE;
 
-    return FALSE;
 }
 
 VOID CRgb5050Lighting::GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE lpuRed, _Out_ LPBYTE lpuGreen,
