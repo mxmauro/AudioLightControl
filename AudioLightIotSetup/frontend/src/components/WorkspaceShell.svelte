@@ -59,6 +59,8 @@ const navigationGroups: { label: string; items: { view: View; label: string }[] 
 
 let {
 	client,
+	deviceName,
+	deviceHost,
 	activeView,
 	isAdministrator,
 	busy = false,
@@ -68,6 +70,8 @@ let {
 	children
 }: {
 	client: Client;
+	deviceName: string;
+	deviceHost: string;
 	activeView: View;
 	isAdministrator: boolean;
 	busy?: boolean;
@@ -164,13 +168,18 @@ const requestReboot = (): void => {
 			</Navigation.Footer>
 		</Navigation>
 	</aside>
-	<main class="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
-		{#if activeView === 'input' || activeView === 'lighting' || activeView === 'dmx-fixtures'}
-			<div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col">{@render children()}</div>
-		{:else}
-			<div class="mx-auto flex min-h-full w-full max-w-5xl flex-col justify-center gap-6">{@render children()}</div>
-		{/if}
-	</main>
+	<div class="flex min-h-0 flex-1 flex-col">
+		<div class="flex shrink-0 justify-end px-4 md:px-8">
+			<small class="text-warning-600-400 break-all">Connected to: {deviceName} / Host: {deviceHost}</small>
+		</div>
+		<main class="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
+			{#if activeView === 'input' || activeView === 'lighting' || activeView === 'dmx-fixtures'}
+				<div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col">{@render children()}</div>
+			{:else}
+				<div class="mx-auto flex min-h-full w-full max-w-5xl flex-col justify-center gap-6">{@render children()}</div>
+			{/if}
+		</main>
+	</div>
 </div>
 
 {#if confirmingLogout}

@@ -132,11 +132,11 @@ HRESULT CWs281xLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAc
     return S_OK;
 }
 
-HRESULT CWs281xLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+HRESULT CWs281xLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                            _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                            _In_ SIZE_T nReasonLen) noexcept
 {
-    if (sLighting.eType != CIotCommClient::LightingTypeWs281x || sLighting.nLedCount != m_nStripLength)
+    if (sLighting.eType != CAudioLightNodeClient::LightingTypeWs281x || sLighting.nLedCount != m_nStripLength)
     {
         wcsncpy_s(szReasonW, nReasonLen, L"Configured as WS281x but Node output differs", _TRUNCATE);
         return E_INVALIDARG;
@@ -188,12 +188,12 @@ BOOL CWs281xLighting::GetColor(_Out_ CBaseAudioProcessor::RGB &sColor) noexcept
 
 VOID CWs281xLighting::SendUniformColor(_In_ const CBaseAudioProcessor::RGB &sColor) noexcept
 {
-    SetColorCommand_t sCmd;
+    CAudioLightNodeClient::SetColorCommand_t sCmd;
 
-    sCmd.uRed = MathHelpers::be16(sColor.uRed);
-    sCmd.uGreen = MathHelpers::be16(sColor.uGreen);
-    sCmd.uBlue = MathHelpers::be16(sColor.uBlue);
-    m_lpNodeDevice->SendCommand(m_byLightingSlot, CMD_SET_COLOR, &sCmd, sizeof(sCmd), FALSE);
+    sCmd.uRed = sColor.uRed;
+    sCmd.uGreen = sColor.uGreen;
+    sCmd.uBlue = sColor.uBlue;
+    m_lpNodeDevice->SendSetColor(m_byLightingSlot, sCmd);
 }
 
 VOID CWs281xLighting::RenderStripPreview() noexcept

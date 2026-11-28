@@ -50,7 +50,6 @@ private:
     typedef struct ResolvedFixture_s {
         USHORT nStartChannel{ 0 };
         std::vector<USHORT> vecChannelMappings;
-        std::vector<CBaseAudioProcessor *> vecAudioProcessors;
         std::shared_ptr<CLightingEffectDirector> cEffectDirector;
         BOOL bHasRgbMapping{ FALSE };
         BOOL bHasWhiteMapping{ FALSE };
@@ -70,9 +69,9 @@ private:
         BYTE uManualBrightness{ 255 };
     } CurrentState_t;
 
-    HRESULT ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
-                                               _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                               _In_ SIZE_T nReasonLen) noexcept final;
+private:
+    HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
+                                              _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept final;
     VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept final;
     BOOL SupportsManualColorActions() const noexcept final
     {
@@ -80,7 +79,6 @@ private:
     }
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
 
-private:
     VOID RenderUniversePreview() noexcept;
     VOID WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOOL bFixed, _In_ BYTE uRed, _In_ BYTE uGreen,
                       _In_ BYTE uBlue) noexcept;

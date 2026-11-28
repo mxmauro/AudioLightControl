@@ -9,6 +9,9 @@ static constexpr ULONGLONG TRANSITION_DURATION_MS = 350;
 static constexpr float ONSET_OPPORTUNITY_THRESHOLD = 0.35f;
 static constexpr float AUDIO_SILENCE_RMS_THRESHOLD = 0.003f;
 
+static UINT32 NextRandom(_Inout_ UINT32 &ulState) noexcept;
+static float ClampUnit(_In_ float fValue) noexcept;
+static CBaseAudioProcessor::RGB MakeRgb(_In_ float fRed, _In_ float fGreen, _In_ float fBlue) noexcept;
 static VOID Fill(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount,
                  _In_ const CBaseAudioProcessor::RGB &sColor) noexcept;
 static float SmoothStep(_In_ float fValue) noexcept;
@@ -20,15 +23,14 @@ static CBaseAudioProcessor::RGB BlendColor(_In_ const CBaseAudioProcessor::RGB &
                                            _In_ const CBaseAudioProcessor::RGB &sTo, _In_ float fAmount) noexcept;
 static CBaseAudioProcessor::RGB ParseColor(_In_ const nlohmann::json &jParameters, _In_z_ LPCSTR szName,
                                            _In_ const CBaseAudioProcessor::RGB &sDefault) noexcept;
-static float GetNumber(_In_ const nlohmann::json &jParameters, _In_z_ LPCSTR szName, _In_ float fDefault,
-                       _In_ float fMinimum, _In_ float fMaximum) noexcept;
-static CBaseAudioProcessor::RGB GetPaletteColor(_In_ const nlohmann::json &jParameters, _In_z_ LPCSTR szName,
-                                                _In_ float fPosition, _In_ const CBaseAudioProcessor::RGB &sDefault) noexcept;
 static UINT32 HashRandom(_In_ UINT32 ulValue) noexcept;
 static float RandomUnit(_In_ UINT32 ulValue) noexcept;
 static BOOL IsAudioDrivenEffect(_In_ const std::string &strId) noexcept;
 static BOOL IsAllowedParameter(_In_ const std::string &strId, _In_ const std::string &strName) noexcept;
 
+// -----------------------------------------------------------------------------
+
+// Keep this order aligned with CLightingEffect::Type.
 static const char *const aKnownEffects[] = {
     "spectrum-color", "treble-strobe", "band-spectrum", "frequency-dominance", "musical-tension",
     "beat-step-color-sequencer", "rhythm-gate", "breathing-light", "palette-crossfade", "lightning-storm",
@@ -56,6 +58,8 @@ HRESULT CLightingEffectDirector::Initialize(_In_ const CConfig::EffectSelection 
         {
             m_ulRandom = 1;
         }
+        m_lpAudioProcessors = &cAudioProcessors;
+        m_nStripLength = (nStripLength != 0) ? nStripLength : UNIFORM_VIRTUAL_STRIP_LENGTH;
         m_vecStacks.clear();
         m_vecStacks.reserve(sSelection.vecStacks.size());
         for (const CConfig::EffectStack &vecReferences : sSelection.vecStacks)
@@ -69,10 +73,9 @@ HRESULT CLightingEffectDirector::Initialize(_In_ const CConfig::EffectSelection 
             }
             m_vecStacks.push_back(std::move(sStack));
         }
-        m_nStripLength = (nStripLength != 0) ? nStripLength : UNIFORM_VIRTUAL_STRIP_LENGTH;
         m_vecCurrentColors.resize(m_nStripLength);
         m_vecNextColors.resize(m_nStripLength);
-        m_lpAudioProcessors = &cAudioProcessors;
+        m_sOutput = {};
         m_bRotationEnabled = sSelection.bRotationEnabled;
         m_ulMinDurationMs = sSelection.ulMinDurationMs;
         m_ulMaxDurationMs = sSelection.ulMaxDurationMs;
@@ -110,11 +113,36 @@ VOID CLightingEffectDirector::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame
     if (m_nNextStack != SIZE_MAX)
     {
         float fAlpha;
+        Output sNextOutput;
 
+        // Render both groups before blending continuous channels and switching strobe at the midpoint.
         AdvanceStack(m_vecStacks[m_nNextStack], fDeltaSec);
-        RenderStack(m_vecStacks[m_nCurrentStack], sFrame, m_vecCurrentColors.data(), m_vecCurrentColors.size());
-        RenderStack(m_vecStacks[m_nNextStack], sFrame, m_vecNextColors.data(), m_vecNextColors.size());
+        RenderStack(m_vecStacks[m_nCurrentStack], sFrame, m_vecCurrentColors.data(), m_vecCurrentColors.size(), m_sOutput);
+        RenderStack(m_vecStacks[m_nNextStack], sFrame, m_vecNextColors.data(), m_vecNextColors.size(), sNextOutput);
         fAlpha = SmoothStep(static_cast<float>(ullNow - m_ullTransitionStart) / static_cast<float>(TRANSITION_DURATION_MS));
+        auto Blend = [fAlpha](float fFrom, float fTo)
+        {
+            return fFrom * (1.0f - fAlpha) + fTo * fAlpha;
+        };
+
+        m_sOutput.uWhite = static_cast<USHORT>(Blend(m_sOutput.uWhite, sNextOutput.uWhite));
+        m_sOutput.uUV = static_cast<USHORT>(Blend(m_sOutput.uUV, sNextOutput.uUV));
+        m_sOutput.uDimmer = static_cast<USHORT>(Blend(m_sOutput.uDimmer, sNextOutput.uDimmer));
+        m_sOutput.sPan = static_cast<SHORT>(Blend(m_sOutput.sPan, sNextOutput.sPan));
+        m_sOutput.sTilt = static_cast<SHORT>(Blend(m_sOutput.sTilt, sNextOutput.sTilt));
+        m_sOutput.bStrobe = (fAlpha < 0.5f) ? m_sOutput.bStrobe : sNextOutput.bStrobe;
+        if (fAlpha >= 1.0f)
+        {
+            m_sOutput.bHasColor = sNextOutput.bHasColor;
+            m_sOutput.bHasWhite = sNextOutput.bHasWhite;
+            m_sOutput.bHasUV = sNextOutput.bHasUV;
+        }
+        else if (fAlpha > 0.0f)
+        {
+            m_sOutput.bHasColor = m_sOutput.bHasColor || sNextOutput.bHasColor;
+            m_sOutput.bHasWhite = m_sOutput.bHasWhite || sNextOutput.bHasWhite;
+            m_sOutput.bHasUV = m_sOutput.bHasUV || sNextOutput.bHasUV;
+        }
         for (SIZE_T n = 0; n < m_vecCurrentColors.size(); n++)
         {
             m_vecCurrentColors[n] = MakeRgb(m_vecCurrentColors[n].uRed / 65535.0f * (1.0f - fAlpha) +
@@ -141,9 +169,17 @@ VOID CLightingEffectDirector::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame
         {
             BeginTransition(ullNow);
         }
-        RenderStack(m_vecStacks[m_nCurrentStack], sFrame, m_vecCurrentColors.data(), m_vecCurrentColors.size());
+        RenderStack(m_vecStacks[m_nCurrentStack], sFrame, m_vecCurrentColors.data(), m_vecCurrentColors.size(), m_sOutput);
     }
     UpdateUniformColor();
+    m_sOutput.sColor = m_sUniformColor;
+    // White-only effects still need an RGB representation for strip and uniform previews.
+    if (m_sOutput.bHasColor == FALSE && m_sOutput.bHasWhite != FALSE)
+    {
+        Fill(m_vecCurrentColors.data(), m_vecCurrentColors.size(),
+             { m_sOutput.uWhite, m_sOutput.uWhite, m_sOutput.uWhite });
+        UpdateUniformColor();
+    }
     m_fLastEnergy = fEnergy;
 }
 
@@ -214,6 +250,21 @@ HRESULT CLightingEffectDirector::ValidateEffectParameters(_In_ const std::string
         for (auto it = jParameters.begin(); it != jParameters.end(); ++it)
         {
             const std::string &strName = it.key();
+            BOOL bPalette = (strName.find("Palette") != std::string::npos || strName == "palette" || strName == "colors" ||
+                             strName == "starColors" || strName == "particleColors") ? TRUE : FALSE;
+            auto IsColor = [](const nlohmann::json &jColor) -> bool
+            {
+                if (!jColor.is_string())
+                {
+                    return false;
+                }
+                const std::string &strColor = jColor.get_ref<const std::string &>();
+                return strColor.size() == 7 && strColor[0] == '#' &&
+                       std::all_of(strColor.begin() + 1, strColor.end(), [](char ch)
+                       {
+                           return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+                       });
+            };
 
             if (IsAllowedParameter(strId, it.key()) == FALSE)
             {
@@ -225,14 +276,13 @@ HRESULT CLightingEffectDirector::ValidateEffectParameters(_In_ const std::string
                 strReason = "parameter \"" + it.key() + "\" must be a scalar or array";
                 return E_INVALIDARG;
             }
-            if ((strName == "color" || strName.find("Color") != std::string::npos) &&
-                (!it.value().is_string() || it.value().get<std::string>().length() != 7 || it.value().get<std::string>()[0] != '#'))
+            if ((strName == "color" || strName.ends_with("Color")) && !IsColor(it.value()))
             {
                 strReason = "color parameter \"" + strName + "\" must use #RRGGBB";
                 return E_INVALIDARG;
             }
-            if ((strName.find("Palette") != std::string::npos || strName == "palette" || strName == "colors" ||
-                 strName == "starColors" || strName == "particleColors") && !it.value().is_array())
+            if (bPalette && (!it.value().is_array() ||
+                             !std::all_of(it.value().begin(), it.value().end(), IsColor)))
             {
                 strReason = "palette parameter \"" + strName + "\" must be an array of #RRGGBB colors";
                 return E_INVALIDARG;
@@ -248,18 +298,18 @@ HRESULT CLightingEffectDirector::ValidateEffectParameters(_In_ const std::string
     return S_OK;
 }
 
-UINT32 CLightingEffectDirector::NextRandom(_Inout_ UINT32 &ulState) noexcept
+static UINT32 NextRandom(_Inout_ UINT32 &ulState) noexcept
 {
     ulState = ulState * 1664525u + 1013904223u;
     return ulState;
 }
 
-float CLightingEffectDirector::ClampUnit(_In_ float fValue) noexcept
+static float ClampUnit(_In_ float fValue) noexcept
 {
     return (std::min)(1.0f, (std::max)(0.0f, std::isfinite(fValue) ? fValue : 0.0f));
 }
 
-CBaseAudioProcessor::RGB CLightingEffectDirector::MakeRgb(_In_ float fRed, _In_ float fGreen, _In_ float fBlue) noexcept
+static CBaseAudioProcessor::RGB MakeRgb(_In_ float fRed, _In_ float fGreen, _In_ float fBlue) noexcept
 {
     CBaseAudioProcessor::RGB sColor;
 
@@ -281,25 +331,53 @@ HRESULT CLightingEffectDirector::CreateStack(_In_ const CConfig::EffectStack &ve
         sStack.vecEffects.reserve(vecReferences.size());
         for (const CConfig::EffectReference &sReference : vecReferences)
         {
-            EffectInstance sEffect;
+            CLightingEffect sEffect;
 
             if (IsKnownEffectId(sReference.strId) == FALSE)
             {
                 return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
             }
             sEffect.strId = sReference.strId;
-            sEffect.jParameters = nlohmann::json::parse(sReference.strParametersJson);
+            for (SIZE_T n = 0; n < _countof(aKnownEffects); n++)
+            {
+                if (sReference.strId == aKnownEffects[n])
+                {
+                    sEffect.eType = static_cast<CLightingEffect::Effect>(n);
+                    break;
+                }
+            }
+            sEffect.bAudioDriven = IsAudioDrivenEffect(sReference.strId);
+            // Shared processors are owned and processed by the engine, not the effect instances.
+            LPCSTR szProcessorType = sReference.strId == "spectrum-color" ? "SpectrumColor" :
+                                     sReference.strId == "band-spectrum" ? "BandSpectrum" :
+                                     sReference.strId == "treble-strobe" ? "TrebleStrobe" : nullptr;
+
+            if (szProcessorType)
+            {
+                sEffect.lpSharedProcessor = m_lpAudioProcessors->FindByType(szProcessorType);
+                if (!sEffect.lpSharedProcessor)
+                {
+                    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+                }
+            }
+            nlohmann::json jParameters = nlohmann::json::parse(sReference.strParametersJson);
             {
                 std::string strReason;
 
-                if (FAILED(ValidateEffectParameters(sEffect.strId, sEffect.jParameters, strReason)))
+                if (FAILED(ValidateEffectParameters(sEffect.strId, jParameters, strReason)))
                 {
                     return E_INVALIDARG;
                 }
             }
+            sEffect.CacheParameters(jParameters);
+            sEffect.vecColors.resize(m_nStripLength);
             sEffect.ulRandom = NextRandom(m_ulRandom);
             sStack.vecEffects.push_back(std::move(sEffect));
         }
+    }
+    catch (const std::bad_alloc &)
+    {
+        return E_OUTOFMEMORY;
     }
     catch (...)
     {
@@ -310,211 +388,407 @@ HRESULT CLightingEffectDirector::CreateStack(_In_ const CConfig::EffectStack &ve
 
 VOID CLightingEffectDirector::AdvanceStack(_Inout_ StackInstance &sStack, _In_ float fDeltaSec) noexcept
 {
-    for (EffectInstance &sEffect : sStack.vecEffects)
+    for (CLightingEffect &sEffect : sStack.vecEffects)
     {
         sEffect.fElapsedSec += fDeltaSec;
     }
 }
 
-BOOL CLightingEffectDirector::RenderStack(_Inout_ StackInstance &sStack, _In_ const CAudioAnalyzer::Frame_t &sFrame,
+VOID CLightingEffectDirector::RenderStack(_Inout_ StackInstance &sStack, _In_ const CAudioAnalyzer::Frame_t &sFrame,
                                           _Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors,
-                                          _In_ SIZE_T nColorCount) noexcept
+                                          _In_ SIZE_T nColorCount, _Out_ Output &sOutput) noexcept
 {
-    for (EffectInstance &sEffect : sStack.vecEffects)
+    BOOL bHasDimmer = FALSE, bHasPan = FALSE, bHasTilt = FALSE, bHasStrobe = FALSE;
+
+    sOutput = {};
+    Fill(lpsColors, nColorCount, {});
+    // Advance every effect while retaining the first provider of each output channel.
+    for (CLightingEffect &sEffect : sStack.vecEffects)
     {
-        if (RenderEffect(sEffect, sFrame, lpsColors, nColorCount) != FALSE)
+        sEffect.Process(sFrame);
+        if (sEffect.HasRGBStripColors() != FALSE && sOutput.bHasColor == FALSE)
         {
-            return TRUE;
+            sEffect.GetRGBStripColors(lpsColors, nColorCount);
+            sOutput.bHasColor = TRUE;
+        }
+        if (!sOutput.bHasWhite && sEffect.HasWhiteColor())
+        {
+            sOutput.uWhite = sEffect.GetWhiteColor();
+            sOutput.bHasWhite = TRUE;
+        }
+        if (!sOutput.bHasUV && sEffect.HasUVColor())
+        {
+            sOutput.uUV = sEffect.GetUVColor();
+            sOutput.bHasUV = TRUE;
+        }
+        if (!bHasDimmer && sEffect.HasDimmer())
+        {
+            sOutput.uDimmer = sEffect.GetDimmer();
+            bHasDimmer = TRUE;
+        }
+        if (!bHasPan && sEffect.HasPan())
+        {
+            sOutput.sPan = sEffect.GetPan();
+            bHasPan = TRUE;
+        }
+        if (!bHasTilt && sEffect.HasTilt())
+        {
+            sOutput.sTilt = sEffect.GetTilt();
+            bHasTilt = TRUE;
+        }
+        if (!bHasStrobe && sEffect.HasStrobe())
+        {
+            sOutput.bStrobe = sEffect.GetStrobe();
+            bHasStrobe = TRUE;
         }
     }
-    Fill(lpsColors, nColorCount, {});
-    return FALSE;
 }
 
-BOOL CLightingEffectDirector::RenderEffect(_Inout_ EffectInstance &sEffect, _In_ const CAudioAnalyzer::Frame_t &sFrame,
-                                           _Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors,
-                                           _In_ SIZE_T nColorCount) noexcept
+VOID CLightingEffect::CacheParameters(_In_ const nlohmann::json &jParameters)
 {
-    float fT = sEffect.fElapsedSec * GetNumber(sEffect.jParameters, "speed", 1.0f, 0.01f, 100.0f);
+    // Keep this table aligned with CLightingEffect::Parameter.
+    static const LPCSTR aNames[] = {
+        "speed",
+        "brightnessFloor",
+        "brightnessCeiling",
+        "bandPalette",
+        "tensionRiseMs",
+        "tensionFallMs",
+        "baseColor",
+        "accentColor",
+        "palette",
+        "baseBrightness",
+        "tempoFallbackBpm",
+        "stepsPerBeat",
+        "color",
+        "onBrightness",
+        "offBrightness",
+        "periodMs",
+        "periodSeconds",
+        "inhaleMs",
+        "exhaleMs",
+        "minBrightness",
+        "maxBrightness",
+        "hueSpeedCyclesPerSecond",
+        "transitionMs",
+        "rainbowCycles",
+        "brightness",
+        "density",
+        "starColors",
+        "eventRate",
+        "flashBrightness",
+        "ambientBrightness",
+        "firePalette",
+        "flashColor",
+        "ambientColor",
+        "pulseColor",
+        "flowSpeed",
+        "minFill",
+        "maxFill",
+        "backgroundBrightness",
+        "headWidth",
+        "tailLength",
+        "gapSpacing",
+        "gapWidthPixels",
+        "gapBrightness",
+        "neonPalette",
+    };
+    const CBaseAudioProcessor::RGB sInvalid{ 1, 2, 3 };
+
+    // Parse configured values and palettes once, before audio processing begins.
+    for (SIZE_T n = 0; n < ParamCount; n++)
+    {
+        CachedParameter &sParameter = aParameters[n];
+        LPCSTR szName = aNames[n];
+
+        sParameter.bPresent = jParameters.contains(szName) ? TRUE : FALSE;
+        if (!sParameter.bPresent)
+        {
+            continue;
+        }
+        const nlohmann::json &jValue = jParameters[szName];
+        if (jValue.is_number())
+        {
+            sParameter.fNumber = jValue.get<float>();
+            sParameter.bNumber = std::isfinite(sParameter.fNumber) ? TRUE : FALSE;
+        }
+        if (jValue.is_string())
+        {
+            sParameter.sColor.bString = TRUE;
+            sParameter.sColor.sColor = ::ParseColor(jParameters, szName, sInvalid);
+            const auto &sColor = sParameter.sColor.sColor;
+            sParameter.sColor.bValid = (sColor.uRed != 1 || sColor.uGreen != 2 || sColor.uBlue != 3);
+        }
+        if (jValue.is_array())
+        {
+            sParameter.vecPalette.reserve(jValue.size());
+            for (const auto &jColor : jValue)
+            {
+                CachedColor sColor;
+                if (jColor.is_string())
+                {
+                    nlohmann::json jWrapper = { { "color", jColor } };
+                    sColor.bString = TRUE;
+                    sColor.sColor = ::ParseColor(jWrapper, "color", sInvalid);
+                    sColor.bValid = (sColor.sColor.uRed != 1 || sColor.sColor.uGreen != 2 || sColor.sColor.uBlue != 3);
+                }
+                sParameter.vecPalette.push_back(sColor);
+            }
+        }
+    }
+    // Resolve bounds and dependent defaults for each numeric use.
+    const float fPeriodSec = (GetNumber(ParamPeriodMs, 0.0f, 0.0f, 60000.0f) > 0.0f) ?
+        GetNumber(ParamPeriodMs, 4000.0f, 100.0f, 60000.0f) / 1000.0f :
+        GetNumber(ParamPeriodSeconds, 4.0f, 0.1f, 60.0f);
+    const float fMinimum = GetNumber(ParamMinBrightness, 0.04f, 0.0f, 1.0f);
+    const float fSpeed = GetNumber(ParamHueSpeedCyclesPerSecond, 0.12f, -10.0f, 10.0f);
+    const SIZE_T nPaletteColorCount = aParameters[ParamPalette].vecPalette.empty() ? 4 :
+                                      aParameters[ParamPalette].vecPalette.size();
+    const float fStepDurationSec = fabsf(fSpeed) > MATH_EPSILON ?
+        1.0f / (fabsf(fSpeed) * static_cast<float>(nPaletteColorCount)) : 1.0f;
+    aNumberValues[NumberSpeed] = GetNumber(ParamSpeed, 1.0f, 0.01f, 100.0f);
+    aNumberValues[NumberBrightnessFloor] = GetNumber(ParamBrightnessFloor, 0.30f, 0.0f, 1.0f);
+    aNumberValues[NumberBrightnessCeiling] = GetNumber(ParamBrightnessCeiling, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberTensionRiseMs] = GetNumber(ParamTensionRiseMs, 600.0f, 100.0f, 30000.0f);
+    aNumberValues[NumberTensionFallMs] = GetNumber(ParamTensionFallMs, 1300.0f, 100.0f, 30000.0f);
+    aNumberValues[NumberBrightnessCeiling2] = GetNumber(ParamBrightnessCeiling, 0.85f, 0.0f, 1.0f);
+    aNumberValues[NumberBaseBrightness] = GetNumber(ParamBaseBrightness, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberTempoFallbackBpm] = GetNumber(ParamTempoFallbackBpm, 120.0f, 30.0f, 300.0f);
+    aNumberValues[NumberStepsPerBeat] = GetNumber(ParamStepsPerBeat, 1.0f, 1.0f, 16.0f);
+    aNumberValues[NumberOnBrightness] = GetNumber(ParamOnBrightness, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberOffBrightness] = GetNumber(ParamOffBrightness, 0.12f, 0.0f, 1.0f);
+    aNumberValues[NumberInhaleMs] = GetNumber(ParamInhaleMs, fPeriodSec * 650.0f, 100.0f, 60000.0f);
+    aNumberValues[NumberExhaleMs] = GetNumber(ParamExhaleMs, fPeriodSec * 350.0f, 100.0f, 60000.0f);
+    aNumberValues[NumberMinBrightness] = GetNumber(ParamMinBrightness, 0.04f, 0.0f, 1.0f);
+    aNumberValues[NumberMaxBrightness] = GetNumber(ParamMaxBrightness, 0.90f, fMinimum, 1.0f);
+    aNumberValues[NumberHueSpeedCyclesPerSecond] = GetNumber(ParamHueSpeedCyclesPerSecond, 0.12f, -10.0f, 10.0f);
+    aNumberValues[NumberTransitionMs] = GetNumber(ParamTransitionMs, fStepDurationSec * 650.0f, 50.0f, 60000.0f);
+    aNumberValues[NumberRainbowCycles] = GetNumber(ParamRainbowCycles, 1.0f, 0.1f, 32.0f);
+    aNumberValues[NumberBrightness] = GetNumber(ParamBrightness, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberDensity] = GetNumber(ParamDensity, 0.20f, 0.01f, 0.75f);
+    aNumberValues[NumberEventRate] = GetNumber(ParamEventRate, 0.10f, 0.0001f, 0.5f);
+    aNumberValues[NumberFlashBrightness] = GetNumber(ParamFlashBrightness, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberAmbientBrightness] = GetNumber(ParamAmbientBrightness, 0.22f, 0.0f, 1.0f);
+    aNumberValues[NumberEventRate2] = GetNumber(ParamEventRate, 0.08f, 0.0001f, 0.5f);
+    aNumberValues[NumberFlowSpeed] = GetNumber(ParamFlowSpeed, 3.0f, -50.0f, 50.0f);
+    aNumberValues[NumberMinFill] = GetNumber(ParamMinFill, 0.0f, 0.0f, 1.0f);
+    aNumberValues[NumberMaxFill] = GetNumber(ParamMaxFill, 1.0f, 0.0f, 1.0f);
+    aNumberValues[NumberBackgroundBrightness] = GetNumber(ParamBackgroundBrightness, 0.03f, 0.0f, 1.0f);
+    aNumberValues[NumberHeadWidth] = GetNumber(ParamHeadWidth, 18.0f, 1.0f, 100.0f);
+    aNumberValues[NumberSpeed2] = GetNumber(ParamSpeed, 1.7f, 0.01f, 50.0f);
+    aNumberValues[NumberTailLength] = GetNumber(ParamTailLength, 14.0f, 1.0f, 100.0f);
+    aNumberValues[NumberGapSpacing] = GetNumber(ParamGapSpacing, 9.0f, 1.0f, 64.0f);
+    aNumberValues[NumberGapWidthPixels] = GetNumber(ParamGapWidthPixels, 0.22f, 0.01f, 0.99f);
+    aNumberValues[NumberGapBrightness] = GetNumber(ParamGapBrightness, 0.0f, 0.0f, 1.0f);
+}
+
+float CLightingEffect::GetNumber(_In_ Parameter eParameter, _In_ float fDefault, _In_ float fMinimum, _In_ float fMaximum) const noexcept
+{
+    const CachedParameter &sParameter = aParameters[eParameter];
+    return sParameter.bNumber ? (std::min)(fMaximum, (std::max)(fMinimum, sParameter.fNumber)) : fDefault;
+}
+
+CBaseAudioProcessor::RGB CLightingEffect::ParseColor(_In_ Parameter eParameter,
+                                                    _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept
+{
+    const CachedColor &sColor = aParameters[eParameter].sColor;
+    return sColor.bValid ? sColor.sColor : sDefault;
+}
+
+CBaseAudioProcessor::RGB CLightingEffect::GetPaletteColor(_In_ Parameter eParameter, _In_ float fPosition,
+                                                         _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept
+{
+    const std::vector<CachedColor> &vecPalette = aParameters[eParameter].vecPalette;
+    if (!vecPalette.empty())
+    {
+        float fWrapped = fPosition - floorf(fPosition);
+        float fScaled = fWrapped * static_cast<float>(vecPalette.size());
+        SIZE_T nIndex = static_cast<SIZE_T>(fScaled) % vecPalette.size();
+        const CachedColor &sColor = vecPalette[nIndex];
+        const CachedColor &sNext = vecPalette[(nIndex + 1) % vecPalette.size()];
+        if (sColor.bString && sNext.bString)
+        {
+            return BlendColor(sColor.bValid ? sColor.sColor : sDefault, sNext.bValid ? sNext.sColor : sDefault,
+                              SmoothStep(fScaled - floorf(fScaled)));
+        }
+    }
+    return sDefault;
+}
+
+VOID CLightingEffect::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
+{
+    CBaseAudioProcessor::LPRGB lpsColors = vecColors.data();
+    SIZE_T nColorCount = vecColors.size();
+    float fT = fElapsedSec * aNumberValues[NumberSpeed];
     float fLow = ClampUnit(sFrame.fLowEnergyNorm);
     float fMid = ClampUnit(sFrame.fMidEnergyNorm);
     float fHigh = ClampUnit(sFrame.fHighEnergyNorm);
     float fEnergy = (fLow + fMid + fHigh) / 3.0f;
     CBaseAudioProcessor::RGB sColor;
 
-    if (sEffect.strId == "spectrum-color" || sEffect.strId == "band-spectrum" || sEffect.strId == "treble-strobe")
+    // Read the most recent shared output without processing the shared processor again.
+    if (eType == EffectSpectrumColor || eType == EffectBandSpectrum || eType == EffectTrebleStrobe)
     {
-        CBaseAudioProcessor *lpProcessor = nullptr;
-
-        if (m_lpAudioProcessors)
-        {
-            lpProcessor = m_lpAudioProcessors->FindByType(sEffect.strId == "spectrum-color" ? "SpectrumColor" :
-                                                          sEffect.strId == "band-spectrum" ? "BandSpectrum" : "TrebleStrobe");
-        }
+        IAudioEffectOutput *lpProcessor = lpSharedProcessor;
         if (!lpProcessor)
         {
-            return FALSE;
+            return;
         }
         if (lpProcessor->HasRGBStripColors() != FALSE)
         {
             lpProcessor->GetRGBStripColors(lpsColors, nColorCount);
-            return TRUE;
+            return;
         }
         if (lpProcessor->HasRGBColor() != FALSE)
         {
             Fill(lpsColors, nColorCount, lpProcessor->GetRGBColor());
-            return TRUE;
+            return;
         }
         if (lpProcessor->HasWhiteColor() != FALSE)
         {
             sColor.uRed = sColor.uGreen = sColor.uBlue = lpProcessor->GetWhiteColor();
             Fill(lpsColors, nColorCount, sColor);
-            return TRUE;
+            return;
         }
-        return FALSE;
+        return;
     }
 
-    if (sFrame.fBlockRms <= AUDIO_SILENCE_RMS_THRESHOLD && IsAudioDrivenEffect(sEffect.strId) != FALSE)
+    if (sFrame.fBlockRms <= AUDIO_SILENCE_RMS_THRESHOLD && bAudioDriven != FALSE)
     {
         Fill(lpsColors, nColorCount, {});
-        return TRUE;
+        return;
     }
 
-    if (sEffect.strId == "frequency-dominance")
+    if (eType == EffectFrequencyDominance)
     {
         float fTarget = (fLow >= fMid && fLow >= fHigh) ? 0.0f : (fMid >= fHigh) ? 0.5f : 1.0f;
         float fBrightness;
 
-        sEffect.fStateA = Approach(sEffect.fStateA, fTarget, sFrame.fBlockTimeSec, 0.45f);
-        sEffect.fStateB = Approach(sEffect.fStateB, fEnergy, sFrame.fBlockTimeSec, 0.12f);
-        fBrightness = GetNumber(sEffect.jParameters, "brightnessFloor", 0.30f, 0.0f, 1.0f) +
-                      sEffect.fStateB * (GetNumber(sEffect.jParameters, "brightnessCeiling", 1.0f, 0.0f, 1.0f) -
-                                         GetNumber(sEffect.jParameters, "brightnessFloor", 0.30f, 0.0f, 1.0f));
-        sColor = GetPaletteColor(sEffect.jParameters, "bandPalette", sEffect.fStateA, BandPaletteColor(sEffect.fStateA));
+        fStateA = Approach(fStateA, fTarget, sFrame.fBlockTimeSec, 0.45f);
+        fStateB = Approach(fStateB, fEnergy, sFrame.fBlockTimeSec, 0.12f);
+        fBrightness = aNumberValues[NumberBrightnessFloor] +
+                      fStateB * (aNumberValues[NumberBrightnessCeiling] -
+                                         aNumberValues[NumberBrightnessFloor]);
+        sColor = GetPaletteColor(ParamBandPalette, fStateA, BandPaletteColor(fStateA));
         Fill(lpsColors, nColorCount, ScaleColor(sColor, fBrightness));
-        return TRUE;
+        return;
     }
-    if (sEffect.strId == "musical-tension")
+    if (eType == EffectMusicalTension)
     {
-        float fRiseSec = GetNumber(sEffect.jParameters, "tensionRiseMs", 600.0f, 100.0f, 30000.0f) / 1000.0f;
-        float fFallSec = GetNumber(sEffect.jParameters, "tensionFallMs", 1300.0f, 100.0f, 30000.0f) / 1000.0f;
+        float fRiseSec = aNumberValues[NumberTensionRiseMs] / 1000.0f;
+        float fFallSec = aNumberValues[NumberTensionFallMs] / 1000.0f;
         float fInstantEnergy = fLow * 0.20f + fMid * 0.35f + fHigh * 0.45f;
         float fTransient = ClampUnit(sFrame.fOnsetStrength * 0.85f + sFrame.fHighTransientStrength * 0.25f +
                                      sFrame.fSpectralFlux * 0.10f);
         float fBuild;
         float fTension;
         float fTime;
-        CBaseAudioProcessor::RGB sBase = ParseColor(sEffect.jParameters, "baseColor", MakeRgb(0.06f, 0.04f, 0.35f));
-        CBaseAudioProcessor::RGB sAccent = ParseColor(sEffect.jParameters, "accentColor", MakeRgb(0.86f, 0.04f, 0.90f));
+        CBaseAudioProcessor::RGB sBase = ParseColor(ParamBaseColor, MakeRgb(0.06f, 0.04f, 0.35f));
+        CBaseAudioProcessor::RGB sAccent = ParseColor(ParamAccentColor, MakeRgb(0.86f, 0.04f, 0.90f));
         float fBrightness;
 
-        if (sEffect.fStateB <= 0.0f)
+        if (fStateB <= 0.0f)
         {
-            sEffect.fStateB = fInstantEnergy;
+            fStateB = fInstantEnergy;
         }
-        sEffect.fStateB = Approach(sEffect.fStateB, fInstantEnergy, sFrame.fBlockTimeSec,
-                                   (fInstantEnergy > sEffect.fStateB) ? 2.5f : 4.0f);
-        fBuild = ClampUnit((fInstantEnergy - sEffect.fStateB) * 2.0f + fTransient);
-        sEffect.fStateC = Approach(sEffect.fStateC, fBuild, sFrame.fBlockTimeSec,
-                                   (fBuild > sEffect.fStateC) ? 0.12f : 1.20f);
-        fTension = ClampUnit(0.12f + fInstantEnergy * 0.20f + sEffect.fStateC * 0.68f);
-        fTime = (fTension > sEffect.fStateA) ? fRiseSec : fFallSec;
-        sEffect.fStateA = Approach(sEffect.fStateA, fTension, sFrame.fBlockTimeSec, fTime);
-        fBrightness = GetNumber(sEffect.jParameters, "brightnessFloor", 0.30f, 0.0f, 1.0f) + sEffect.fStateA *
-                      (GetNumber(sEffect.jParameters, "brightnessCeiling", 0.85f, 0.0f, 1.0f) -
-                       GetNumber(sEffect.jParameters, "brightnessFloor", 0.30f, 0.0f, 1.0f));
-        Fill(lpsColors, nColorCount, ScaleColor(BlendColor(sBase, sAccent, sEffect.fStateA), fBrightness));
-        return TRUE;
+        fStateB = Approach(fStateB, fInstantEnergy, sFrame.fBlockTimeSec,
+                                   (fInstantEnergy > fStateB) ? 2.5f : 4.0f);
+        fBuild = ClampUnit((fInstantEnergy - fStateB) * 2.0f + fTransient);
+        fStateC = Approach(fStateC, fBuild, sFrame.fBlockTimeSec,
+                                   (fBuild > fStateC) ? 0.12f : 1.20f);
+        fTension = ClampUnit(0.12f + fInstantEnergy * 0.20f + fStateC * 0.68f);
+        fTime = (fTension > fStateA) ? fRiseSec : fFallSec;
+        fStateA = Approach(fStateA, fTension, sFrame.fBlockTimeSec, fTime);
+        fBrightness = aNumberValues[NumberBrightnessFloor] + fStateA *
+                      (aNumberValues[NumberBrightnessCeiling2] -
+                       aNumberValues[NumberBrightnessFloor]);
+        Fill(lpsColors, nColorCount, ScaleColor(BlendColor(sBase, sAccent, fStateA), fBrightness));
+        return;
     }
-    if (sEffect.strId == "beat-step-color-sequencer")
+    if (eType == EffectBeatStepColorSequencer)
     {
         BOOL bOnset = (sFrame.fOnsetStrength >= ONSET_OPPORTUNITY_THRESHOLD) ? TRUE : FALSE;
 
-        if (bOnset != FALSE && sEffect.bPreviousOnset == FALSE)
+        if (bOnset != FALSE && bPreviousOnset == FALSE)
         {
-            sEffect.fStateA += 1.0f;
+            fStateA += 1.0f;
         }
-        sEffect.bPreviousOnset = bOnset;
-        sEffect.fStateB = Approach(sEffect.fStateB, fmodf(sEffect.fStateA, 4.0f) / 4.0f, sFrame.fBlockTimeSec, 0.18f);
-        Fill(lpsColors, nColorCount, ScaleColor(GetPaletteColor(sEffect.jParameters, "palette", sEffect.fStateB,
-                                                                PaletteColor(sEffect.fStateB)),
-                                                GetNumber(sEffect.jParameters, "baseBrightness", 1.0f, 0.0f, 1.0f)));
-        return TRUE;
+        bPreviousOnset = bOnset;
+        fStateB = Approach(fStateB, fmodf(fStateA, 4.0f) / 4.0f, sFrame.fBlockTimeSec, 0.18f);
+        Fill(lpsColors, nColorCount, ScaleColor(GetPaletteColor(ParamPalette, fStateB,
+                                                                PaletteColor(fStateB)),
+                                                aNumberValues[NumberBaseBrightness]));
+        return;
     }
-    if (sEffect.strId == "rhythm-gate")
+    if (eType == EffectRhythmGate)
     {
-        float fFallbackBpm = GetNumber(sEffect.jParameters, "tempoFallbackBpm", 120.0f, 30.0f, 300.0f);
+        float fFallbackBpm = aNumberValues[NumberTempoFallbackBpm];
         float fBpm;
         float fBeatPhase;
         float fStepPhase;
         float fTargetBrightness;
         float fStepsPerBeat;
 
-        if (sEffect.fStateA <= 0.0f)
+        if (fStateA <= 0.0f)
         {
-            sEffect.fStateA = fFallbackBpm;
+            fStateA = fFallbackBpm;
         }
         if (sFrame.bBpmReady != FALSE)
         {
-            sEffect.fStateA = Approach(sEffect.fStateA, sFrame.fBpm, sFrame.fBlockTimeSec, 2.50f);
+            fStateA = Approach(fStateA, sFrame.fBpm, sFrame.fBlockTimeSec, 2.50f);
         }
-        fBpm = sEffect.fStateA;
+        fBpm = fStateA;
         fBeatPhase = (sFrame.bBeatReady != FALSE) ? sFrame.fBeatPhase : fmodf(fT * fBpm / 60.0f, 1.0f);
-        fStepsPerBeat = GetNumber(sEffect.jParameters, "stepsPerBeat", 1.0f, 1.0f, 16.0f);
+        fStepsPerBeat = aNumberValues[NumberStepsPerBeat];
         fStepPhase = fmodf(fBeatPhase * fStepsPerBeat, 1.0f);
 
-        sColor = ParseColor(sEffect.jParameters, "color", MakeRgb(0.0f, 0.8f, 1.0f));
+        sColor = ParseColor(ParamColor, MakeRgb(0.0f, 0.8f, 1.0f));
         fTargetBrightness = (fStepPhase < 0.28f) ?
-                                GetNumber(sEffect.jParameters, "onBrightness", 1.0f, 0.0f, 1.0f) :
-                                GetNumber(sEffect.jParameters, "offBrightness", 0.12f, 0.0f, 1.0f);
-        sEffect.fStateB = Approach(sEffect.fStateB, fTargetBrightness, sFrame.fBlockTimeSec,
-                                   (fTargetBrightness > sEffect.fStateB) ? 0.025f : 0.075f);
-        Fill(lpsColors, nColorCount, ScaleColor(sColor, sEffect.fStateB));
-        return TRUE;
+                                aNumberValues[NumberOnBrightness] :
+                                aNumberValues[NumberOffBrightness];
+        fStateB = Approach(fStateB, fTargetBrightness, sFrame.fBlockTimeSec,
+                                   (fTargetBrightness > fStateB) ? 0.025f : 0.075f);
+        Fill(lpsColors, nColorCount, ScaleColor(sColor, fStateB));
+        return;
     }
-    if (sEffect.strId == "breathing-light" || sEffect.strId == "breathing-gradient")
+    if (eType == EffectBreathingLight || eType == EffectBreathingGradient)
     {
-        float fPeriodSec = (GetNumber(sEffect.jParameters, "periodMs", 0.0f, 0.0f, 60000.0f) > 0.0f) ?
-                               GetNumber(sEffect.jParameters, "periodMs", 4000.0f, 100.0f, 60000.0f) / 1000.0f :
-                               GetNumber(sEffect.jParameters, "periodSeconds", 4.0f, 0.1f, 60.0f);
-        float fInhaleSec = GetNumber(sEffect.jParameters, "inhaleMs", fPeriodSec * 650.0f, 100.0f, 60000.0f) / 1000.0f;
-        float fExhaleSec = GetNumber(sEffect.jParameters, "exhaleMs", fPeriodSec * 350.0f, 100.0f, 60000.0f) / 1000.0f;
+        float fInhaleSec = aNumberValues[NumberInhaleMs] / 1000.0f;
+        float fExhaleSec = aNumberValues[NumberExhaleMs] / 1000.0f;
         float fPhase = fmodf(fT, fInhaleSec + fExhaleSec);
         float fBreath = (fPhase < fInhaleSec) ? SmoothStep(fPhase / fInhaleSec) :
                                                  1.0f - SmoothStep((fPhase - fInhaleSec) / fExhaleSec);
-        float fMinimum = GetNumber(sEffect.jParameters, "minBrightness", 0.04f, 0.0f, 1.0f);
-        float fMaximum = GetNumber(sEffect.jParameters, "maxBrightness", 0.90f, fMinimum, 1.0f);
+        float fMinimum = aNumberValues[NumberMinBrightness];
+        float fMaximum = aNumberValues[NumberMaxBrightness];
 
-        sColor = ParseColor(sEffect.jParameters, "color",
-                            GetPaletteColor(sEffect.jParameters, "palette", 0.0f, MakeRgb(0.0f, 0.75f, 1.0f)));
+        sColor = ParseColor(ParamColor,
+                            GetPaletteColor(ParamPalette, 0.0f, MakeRgb(0.0f, 0.75f, 1.0f)));
         for (SIZE_T n = 0; n < nColorCount; n++)
         {
-            float fGradient = (sEffect.strId == "breathing-gradient") ? (0.65f + 0.35f * sinf(fT * 0.3f + n * 0.08f)) : 1.0f;
+            float fGradient = (eType == EffectBreathingGradient) ? (0.65f + 0.35f * sinf(fT * 0.3f + n * 0.08f)) : 1.0f;
             lpsColors[n] = ScaleColor(sColor, (fMinimum + (fMaximum - fMinimum) * fBreath) * fGradient);
         }
-        return TRUE;
+        return;
     }
-    if (sEffect.strId == "palette-crossfade" || sEffect.strId == "rotating-rainbow")
+    if (eType == EffectPaletteCrossfade || eType == EffectRotatingRainbow)
     {
         SIZE_T nPaletteColorCount = 4;
 
-        if (sEffect.jParameters.contains("palette") && sEffect.jParameters["palette"].is_array() &&
-            !sEffect.jParameters["palette"].empty())
+        if (!aParameters[ParamPalette].vecPalette.empty())
         {
-            nPaletteColorCount = sEffect.jParameters["palette"].size();
+            nPaletteColorCount = aParameters[ParamPalette].vecPalette.size();
         }
         for (SIZE_T n = 0; n < nColorCount; n++)
         {
-            float fSpeed = GetNumber(sEffect.jParameters, "hueSpeedCyclesPerSecond", 0.12f, -10.0f, 10.0f);
+            float fSpeed = aNumberValues[NumberHueSpeedCyclesPerSecond];
             float fPosition;
 
-            if (sEffect.strId == "palette-crossfade" && fabsf(fSpeed) > MATH_EPSILON)
+            if (eType == EffectPaletteCrossfade && fabsf(fSpeed) > MATH_EPSILON)
             {
                 float fColorStep = fT * fSpeed * static_cast<float>(nPaletteColorCount);
                 float fStepPhase = fColorStep - floorf(fColorStep);
                 float fStepDurationSec = 1.0f / (fabsf(fSpeed) * static_cast<float>(nPaletteColorCount));
-                float fTransitionFraction = GetNumber(sEffect.jParameters, "transitionMs", fStepDurationSec * 650.0f,
-                                                      50.0f, 60000.0f) / 1000.0f / fStepDurationSec;
+                float fTransitionFraction = aNumberValues[NumberTransitionMs] / 1000.0f / fStepDurationSec;
                 float fTransitionStart = 1.0f - ClampUnit(fTransitionFraction);
                 float fBlend = (fStepPhase > fTransitionStart) ?
                                    SmoothStep((fStepPhase - fTransitionStart) / (1.0f - fTransitionStart)) : 0.0f;
@@ -523,23 +797,23 @@ BOOL CLightingEffectDirector::RenderEffect(_Inout_ EffectInstance &sEffect, _In_
             }
             else
             {
-                fPosition = fT * fSpeed + ((sEffect.strId == "rotating-rainbow") ? static_cast<float>(n) *
-                            GetNumber(sEffect.jParameters, "rainbowCycles", 1.0f, 0.1f, 32.0f) /
+                fPosition = fT * fSpeed + ((eType == EffectRotatingRainbow) ? static_cast<float>(n) *
+                            aNumberValues[NumberRainbowCycles] /
                             static_cast<float>((std::max)(SIZE_T(1), nColorCount)) : 0.0f);
             }
-            lpsColors[n] = ScaleColor(GetPaletteColor(sEffect.jParameters, "palette", fPosition, PaletteColor(fPosition)),
-                                      GetNumber(sEffect.jParameters, "brightness", 1.0f, 0.0f, 1.0f));
+            lpsColors[n] = ScaleColor(GetPaletteColor(ParamPalette, fPosition, PaletteColor(fPosition)),
+                                      aNumberValues[NumberBrightness]);
         }
-        return TRUE;
+        return;
     }
-    if (sEffect.strId == "twinkling-stars")
+    if (eType == EffectTwinklingStars)
     {
-        float fDensity = GetNumber(sEffect.jParameters, "density", 0.20f, 0.01f, 0.75f);
+        float fDensity = aNumberValues[NumberDensity];
         UINT32 ulCycle = static_cast<UINT32>(floorf(fT * 0.35f));
 
         for (SIZE_T n = 0; n < nColorCount; n++)
         {
-            UINT32 ulSeed = HashRandom(sEffect.ulRandom ^ static_cast<UINT32>(n * 0x9E3779B9u) ^ ulCycle * 0x85EBCA6Bu);
+            UINT32 ulSeed = HashRandom(ulRandom ^ static_cast<UINT32>(n * 0x9E3779B9u) ^ ulCycle * 0x85EBCA6Bu);
             float fBrightness = 0.02f;
 
             if (RandomUnit(ulSeed) < fDensity)
@@ -549,130 +823,131 @@ BOOL CLightingEffectDirector::RenderEffect(_Inout_ EffectInstance &sEffect, _In_
 
                 fBrightness += 0.98f * expf(-fPhase * 5.5f);
             }
-            sColor = GetPaletteColor(sEffect.jParameters, "starColors",
+            sColor = GetPaletteColor(ParamStarColors,
                                      static_cast<float>(n) / static_cast<float>((std::max)(SIZE_T(1), nColorCount)) + fT * 0.03f,
-                                     GetPaletteColor(sEffect.jParameters, "palette", 0.0f, MakeRgb(0.72f, 0.84f, 1.0f)));
-            lpsColors[n] = ScaleColor(sColor, fBrightness * GetNumber(sEffect.jParameters, "brightness", 1.0f, 0.0f, 1.0f));
+                                     GetPaletteColor(ParamPalette, 0.0f, MakeRgb(0.72f, 0.84f, 1.0f)));
+            lpsColors[n] = ScaleColor(sColor, fBrightness * aNumberValues[NumberBrightness]);
         }
-        return TRUE;
+        return;
     }
-    if (sEffect.strId == "lightning-storm" || sEffect.strId == "neon-glitch" || sEffect.strId == "fire-flame-flicker")
+    if (eType == EffectLightningStorm || eType == EffectNeonGlitch || eType == EffectFireFlameFlicker)
     {
         float fNoise;
         float fTargetBrightness;
 
-        if (sEffect.fStateC <= fT)
+        if (fStateC <= fT)
         {
-            sEffect.fStateB = static_cast<float>(NextRandom(sEffect.ulRandom) & 0xFFFFu) / 65535.0f;
-            sEffect.fStateC = fT + 0.05f + static_cast<float>(NextRandom(sEffect.ulRandom) & 0xFFu) / 1024.0f;
+            fStateB = static_cast<float>(NextRandom(ulRandom) & 0xFFFFu) / 65535.0f;
+            fStateC = fT + 0.05f + static_cast<float>(NextRandom(ulRandom) & 0xFFu) / 1024.0f;
         }
-        fNoise = sEffect.fStateB;
-        fTargetBrightness = (sEffect.strId == "lightning-storm") ?
-                                ((fNoise > 1.0f - GetNumber(sEffect.jParameters, "eventRate", 0.10f, 0.0001f, 0.5f)) ?
-                                 GetNumber(sEffect.jParameters, "flashBrightness", 1.0f, 0.0f, 1.0f) :
-                                 GetNumber(sEffect.jParameters, "ambientBrightness", 0.22f, 0.0f, 1.0f)) :
-                            (sEffect.strId == "neon-glitch") ?
-                                ((fNoise > 1.0f - GetNumber(sEffect.jParameters, "eventRate", 0.08f, 0.0001f, 0.5f)) ? 1.0f : 0.55f) :
+        fNoise = fStateB;
+        fTargetBrightness = (eType == EffectLightningStorm) ?
+                                ((fNoise > 1.0f - aNumberValues[NumberEventRate]) ?
+                                 aNumberValues[NumberFlashBrightness] :
+                                 aNumberValues[NumberAmbientBrightness]) :
+                            (eType == EffectNeonGlitch) ?
+                                ((fNoise > 1.0f - aNumberValues[NumberEventRate2]) ? 1.0f : 0.55f) :
                             (0.25f + fNoise * 0.55f);
-        sEffect.fStateA = Approach(sEffect.fStateA, fTargetBrightness, sFrame.fBlockTimeSec, 0.06f);
+        fStateA = Approach(fStateA, fTargetBrightness, sFrame.fBlockTimeSec, 0.06f);
 
-        sColor = (sEffect.strId == "fire-flame-flicker") ?
-                     GetPaletteColor(sEffect.jParameters, "firePalette", fNoise, MakeRgb(1.0f, 0.15f + fNoise * 0.55f, 0.01f)) :
-                 (sEffect.strId == "lightning-storm") ?
-                     ((fTargetBrightness > GetNumber(sEffect.jParameters, "ambientBrightness", 0.22f, 0.0f, 1.0f)) ?
-                      ParseColor(sEffect.jParameters, "flashColor", MakeRgb(0.65f, 0.85f, 1.0f)) :
-                      ParseColor(sEffect.jParameters, "ambientColor", MakeRgb(0.10f, 0.16f, 0.55f))) :
-                     GetPaletteColor(sEffect.jParameters, sEffect.strId == "neon-glitch" ? "neonPalette" : "palette", fT * 0.1f + fNoise,
-                                     GetPaletteColor(sEffect.jParameters, "palette", fT * 0.1f + fNoise, PaletteColor(fT * 0.1f + fNoise)));
-        Fill(lpsColors, nColorCount, ScaleColor(sColor, sEffect.fStateA));
-        return TRUE;
+        sColor = (eType == EffectFireFlameFlicker) ?
+                     GetPaletteColor(ParamFirePalette, fNoise, MakeRgb(1.0f, 0.15f + fNoise * 0.55f, 0.01f)) :
+                 (eType == EffectLightningStorm) ?
+                     ((fTargetBrightness > aNumberValues[NumberAmbientBrightness]) ?
+                      ParseColor(ParamFlashColor, MakeRgb(0.65f, 0.85f, 1.0f)) :
+                      ParseColor(ParamAmbientColor, MakeRgb(0.10f, 0.16f, 0.55f))) :
+                     GetPaletteColor(eType == EffectNeonGlitch ? ParamNeonPalette : ParamPalette, fT * 0.1f + fNoise,
+                                     GetPaletteColor(ParamPalette, fT * 0.1f + fNoise, PaletteColor(fT * 0.1f + fNoise)));
+        Fill(lpsColors, nColorCount, ScaleColor(sColor, fStateA));
+        return;
     }
-    if (sEffect.strId == "double-pulse")
+    if (eType == EffectDoublePulse)
     {
         float fPhase = fmodf(fT, 1.2f);
         float fPulse = expf(-fPhase * 16.0f) + expf(-fabsf(fPhase - 0.22f) * 16.0f);
 
-        Fill(lpsColors, nColorCount, BlendColor(ParseColor(sEffect.jParameters, "baseColor", {}),
-                                                ParseColor(sEffect.jParameters, "pulseColor", ParseColor(sEffect.jParameters, "color",
+        Fill(lpsColors, nColorCount, BlendColor(ParseColor(ParamBaseColor, {}),
+                                                ParseColor(ParamPulseColor, ParseColor(ParamColor,
                                                                                                          MakeRgb(1.0f, 0.0f, 0.45f))),
                                                 (std::min)(1.0f, fPulse)));
-        return TRUE;
+        return;
     }
 
-    if (sEffect.strId == "beat-triggered-color-sweep")
+    if (eType == EffectBeatTriggeredColorSweep)
     {
         BOOL bOnset = (sFrame.fOnsetStrength >= ONSET_OPPORTUNITY_THRESHOLD) ? TRUE : FALSE;
 
-        if (bOnset != FALSE && sEffect.bPreviousOnset == FALSE)
+        if (bOnset != FALSE && bPreviousOnset == FALSE)
         {
-            sEffect.fStateA = 0.0f;
-            sEffect.fStateB = fmodf(sEffect.fStateB + 0.18f + fHigh * 0.12f, 1.0f);
+            fStateA = 0.0f;
+            fStateB = fmodf(fStateB + 0.18f + fHigh * 0.12f, 1.0f);
         }
         else
         {
-            sEffect.fStateA = (std::min)(1.0f, sEffect.fStateA +
+            fStateA = (std::min)(1.0f, fStateA +
                                          sFrame.fBlockTimeSec * (0.80f + fEnergy * 1.60f));
         }
-        sEffect.bPreviousOnset = bOnset;
+        bPreviousOnset = bOnset;
     }
 
+    // Render position-dependent effects across the strip.
     for (SIZE_T n = 0; n < nColorCount; n++)
     {
         float fPosition = static_cast<float>(n) / static_cast<float>((std::max)(SIZE_T(1), nColorCount - 1));
-        float fFlowSpeed = GetNumber(sEffect.jParameters, "flowSpeed", 3.0f, -50.0f, 50.0f);
+        float fFlowSpeed = aNumberValues[NumberFlowSpeed];
         float fWave = 0.5f + 0.5f * sinf(fPosition * 6.283185f + fT * fFlowSpeed + (fMid - fLow) * 0.8f);
         float fBrightness = 0.08f + fWave * 0.92f;
         float fColorPosition = fPosition + fT * 0.08f + fHigh * 0.20f;
 
-        if (sEffect.strId == "elastic-progress-bar")
+        if (eType == EffectElasticProgressBar)
         {
-            fBrightness = (fPosition <= GetNumber(sEffect.jParameters, "minFill", 0.0f, 0.0f, 1.0f) +
-                           (GetNumber(sEffect.jParameters, "maxFill", 1.0f, 0.0f, 1.0f) -
-                            GetNumber(sEffect.jParameters, "minFill", 0.0f, 0.0f, 1.0f)) * fLow) ? 1.0f :
-                          GetNumber(sEffect.jParameters, "backgroundBrightness", 0.03f, 0.0f, 1.0f);
+            fBrightness = (fPosition <= aNumberValues[NumberMinFill] +
+                           (aNumberValues[NumberMaxFill] -
+                            aNumberValues[NumberMinFill]) * fLow) ? 1.0f :
+                          aNumberValues[NumberBackgroundBrightness];
         }
-        else if (sEffect.strId == "bass-pulse-center-ripple")
+        else if (eType == EffectBassPulseCenterRipple)
         {
             float fHead = 0.5f + 0.32f * sinf(fT * (0.8f + fLow * 1.8f) + fMid * 0.7f);
 
             fBrightness = 0.16f + 0.84f * expf(-fabsf(fPosition - fHead) *
-                                                GetNumber(sEffect.jParameters, "headWidth", 18.0f, 1.0f, 100.0f));
+                                                aNumberValues[NumberHeadWidth]);
         }
-        else if (sEffect.strId == "scanner")
+        else if (eType == EffectScanner)
         {
-            float fHead = fmodf(fT * GetNumber(sEffect.jParameters, "speed", 1.7f, 0.01f, 50.0f) * 0.18f + fHigh * 0.14f,
+            float fHead = fmodf(fT * aNumberValues[NumberSpeed2] * 0.18f + fHigh * 0.14f,
                                 1.0f);
 
             fBrightness = expf(-fabsf(fPosition - fHead) *
-                               GetNumber(sEffect.jParameters, "headWidth", 18.0f, 1.0f, 100.0f));
+                               aNumberValues[NumberHeadWidth]);
         }
-        else if (sEffect.strId == "bouncing-light")
+        else if (eType == EffectBouncingLight)
         {
-            float fPhase = fmodf(fT * GetNumber(sEffect.jParameters, "speed", 1.7f, 0.01f, 50.0f) * 0.16f +
+            float fPhase = fmodf(fT * aNumberValues[NumberSpeed2] * 0.16f +
                                  fLow * 0.11f - fHigh * 0.07f, 2.0f);
             float fHead = 0.06f + 0.88f * (1.0f - fabsf(fPhase - 1.0f));
 
             fBrightness = 0.16f + 0.84f * expf(-fabsf(fPosition - fHead) *
-                                                GetNumber(sEffect.jParameters, "headWidth", 18.0f, 1.0f, 100.0f));
+                                                aNumberValues[NumberHeadWidth]);
         }
-        else if (sEffect.strId == "comet-chase")
+        else if (eType == EffectCometChase)
         {
             float fHead = fmodf(fT * (0.12f + fMid * 0.30f) +
-                                static_cast<float>(sEffect.ulRandom & 0xFFu) / 255.0f, 1.0f);
+                                static_cast<float>(ulRandom & 0xFFu) / 255.0f, 1.0f);
             float fTail = fPosition - fHead;
 
             if (fTail < 0.0f)
             {
                 fTail += 1.0f;
             }
-            fBrightness = 0.14f + 0.86f * expf(-fTail * GetNumber(sEffect.jParameters, "tailLength", 14.0f, 1.0f, 100.0f));
+            fBrightness = 0.14f + 0.86f * expf(-fTail * aNumberValues[NumberTailLength]);
         }
-        else if (sEffect.strId == "traveling-wave")
+        else if (eType == EffectTravelingWave)
         {
             fWave = 0.5f + 0.5f * sinf(fPosition * 9.424778f + fT * (1.2f + fHigh * 2.4f) + fLow * 0.9f);
             fBrightness = 0.05f + 0.95f * fWave * fWave;
         }
-        else if (sEffect.strId == "ocean-waves")
+        else if (eType == EffectOceanWaves)
         {
             float fOcean = 0.50f + 0.28f * sinf(fPosition * 6.283185f + fT * (0.45f + fLow)) +
                            0.22f * sinf(fPosition * 18.849556f - fT * (0.70f + fMid));
@@ -680,30 +955,30 @@ BOOL CLightingEffectDirector::RenderEffect(_Inout_ EffectInstance &sEffect, _In_
             fBrightness = 0.08f + 0.92f * ClampUnit(fOcean);
             fColorPosition += fOcean * 0.12f;
         }
-        else if (sEffect.strId == "moving-dark-gaps")
+        else if (eType == EffectMovingDarkGaps)
         {
-            fBrightness = (fabsf(sinf(fPosition * GetNumber(sEffect.jParameters, "gapSpacing", 9.0f, 1.0f, 64.0f) + fT)) >
-                           GetNumber(sEffect.jParameters, "gapWidthPixels", 0.22f, 0.01f, 0.99f)) ? 1.0f :
-                          GetNumber(sEffect.jParameters, "gapBrightness", 0.0f, 0.0f, 1.0f);
+            fBrightness = (fabsf(sinf(fPosition * aNumberValues[NumberGapSpacing] + fT)) >
+                           aNumberValues[NumberGapWidthPixels]) ? 1.0f :
+                          aNumberValues[NumberGapBrightness];
         }
-        else if (sEffect.strId == "beat-sparks")
+        else if (eType == EffectBeatSparks)
         {
             fBrightness = (sFrame.fOnsetStrength > ONSET_OPPORTUNITY_THRESHOLD && fWave > 0.7f) ? 1.0f : 0.12f;
         }
-        else if (sEffect.strId == "color-wipe")
+        else if (eType == EffectColorWipe)
         {
             float fEdge = fmodf(fT * (0.10f + fEnergy * 0.24f) + fLow * 0.12f, 1.0f);
 
             fBrightness = 0.05f + 0.95f * SmoothStep((fEdge - fPosition + 0.14f) / 0.14f);
         }
-        else if (sEffect.strId == "beat-triggered-color-sweep")
+        else if (eType == EffectBeatTriggeredColorSweep)
         {
-            fBrightness = 0.14f + 0.86f * expf(-fabsf(fPosition - sEffect.fStateA) * 20.0f);
-            fColorPosition += sEffect.fStateB;
+            fBrightness = 0.14f + 0.86f * expf(-fabsf(fPosition - fStateA) * 20.0f);
+            fColorPosition += fStateB;
         }
-        else if (sEffect.strId == "particle-collision")
+        else if (eType == EffectParticleCollision)
         {
-            float fSeed = static_cast<float>(sEffect.ulRandom & 0xFFFFu) / 65535.0f;
+            float fSeed = static_cast<float>(ulRandom & 0xFFFFu) / 65535.0f;
             float fCollisionCenter = 0.5f + 0.20f * sinf(fT * (0.25f + fHigh * 0.30f) + fSeed * 6.283185f);
             float fSeparation = 0.06f + 0.40f * fabsf(sinf(fT * (0.75f + fMid * 0.85f) + fSeed * 3.141593f));
             float fLeft = (std::max)(0.0f, fCollisionCenter - fSeparation);
@@ -713,21 +988,21 @@ BOOL CLightingEffectDirector::RenderEffect(_Inout_ EffectInstance &sEffect, _In_
                           0.65f * expf(-fabsf(fPosition - fCollisionCenter) * 24.0f) *
                               expf(-fSeparation * 10.0f);
         }
-        else if (sEffect.strId == "frequency-color-flow")
+        else if (eType == EffectFrequencyColorFlow)
         {
             float fLocalEnergy = (fPosition < 1.0f / 3.0f) ? fLow : (fPosition < 2.0f / 3.0f) ? fMid : fHigh;
 
             fBrightness = 0.28f + 0.72f * fLocalEnergy;
             fColorPosition += (fHigh - fLow) * 0.25f;
         }
-        sColor = ParseColor(sEffect.jParameters, "color", {});
-        if (sColor.uRed == 0 && sColor.uGreen == 0 && sColor.uBlue == 0 && !sEffect.jParameters.contains("color"))
+        sColor = ParseColor(ParamColor, {});
+        if (sColor.uRed == 0 && sColor.uGreen == 0 && sColor.uBlue == 0 && !aParameters[ParamColor].bPresent)
         {
-            sColor = GetPaletteColor(sEffect.jParameters, "palette", fColorPosition, PaletteColor(fColorPosition));
+            sColor = GetPaletteColor(ParamPalette, fColorPosition, PaletteColor(fColorPosition));
         }
-        lpsColors[n] = ScaleColor(sColor, fBrightness * GetNumber(sEffect.jParameters, "brightness", 1.0f, 0.0f, 1.0f));
+        lpsColors[n] = ScaleColor(sColor, fBrightness * aNumberValues[NumberBrightness]);
     }
-    return TRUE;
+    return;
 }
 
 VOID CLightingEffectDirector::BeginTransition(_In_ ULONGLONG ullNow) noexcept
@@ -867,44 +1142,6 @@ static CBaseAudioProcessor::RGB ParseColor(_In_ const nlohmann::json &jParameter
                 sColor.uBlue = static_cast<USHORT>(uBlue * 257);
                 return sColor;
             }
-        }
-    }
-    return sDefault;
-}
-
-static float GetNumber(_In_ const nlohmann::json &jParameters, _In_z_ LPCSTR szName, _In_ float fDefault,
-                       _In_ float fMinimum, _In_ float fMaximum) noexcept
-{
-    if (jParameters.contains(szName) && jParameters[szName].is_number())
-    {
-        float fValue = jParameters[szName].get<float>();
-
-        if (std::isfinite(fValue))
-        {
-            return (std::min)(fMaximum, (std::max)(fMinimum, fValue));
-        }
-    }
-    return fDefault;
-}
-
-static CBaseAudioProcessor::RGB GetPaletteColor(_In_ const nlohmann::json &jParameters, _In_z_ LPCSTR szName,
-                                                _In_ float fPosition, _In_ const CBaseAudioProcessor::RGB &sDefault) noexcept
-{
-    if (jParameters.contains(szName) && jParameters[szName].is_array() && !jParameters[szName].empty())
-    {
-        const nlohmann::json &jPalette = jParameters[szName];
-        float fWrapped = fPosition - floorf(fPosition);
-        float fScaled = fWrapped * static_cast<float>(jPalette.size());
-        SIZE_T nIndex = static_cast<SIZE_T>(fScaled) % jPalette.size();
-        SIZE_T nNextIndex = (nIndex + 1) % jPalette.size();
-
-        if (jPalette[nIndex].is_string() && jPalette[nNextIndex].is_string())
-        {
-            nlohmann::json jColor = { { "color", jPalette[nIndex] } };
-            nlohmann::json jNextColor = { { "color", jPalette[nNextIndex] } };
-
-            return BlendColor(ParseColor(jColor, "color", sDefault), ParseColor(jNextColor, "color", sDefault),
-                              SmoothStep(fScaled - floorf(fScaled)));
         }
     }
     return sDefault;

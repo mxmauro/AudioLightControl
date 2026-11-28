@@ -8,7 +8,9 @@ import FingerprintDialog from './components/FingerprintDialog.svelte';
 import TopBar from './components/TopBar.svelte';
 import WorkspaceShell, { type View } from './components/WorkspaceShell.svelte';
 import { AudioLightClient, type InputConfig, type LightingConfig } from './lib/audiolight/client';
-import { checkDeviceCompatibility, connectClient } from './lib/session';
+import { protectKey, unprotectKey } from './lib/memory-protection';
+import { monitorConnection, retryCompatibility, waitForReconnect } from './lib/reconnect';
+import { checkDeviceCompatibility, connectClient, type DeviceInfo, getDeviceInfo, probeDeviceAvailability } from './lib/session';
 import { errorNotice, type Notice } from './lib/ui';
 import ChangeCredentialsPage from './pages/ChangeCredentialsPage.svelte';
 import ConnectionPage from './pages/ConnectionPage.svelte';
@@ -39,9 +41,14 @@ let firmwareUploading = $state(false);
 let isAdministrator = $state(false);
 let inputConfiguration = $state<InputConfig | null>(null);
 let lightingConfiguration = $state<LightingConfig | null>(null);
+let connectedDevice = $state<{ host: string; info: DeviceInfo } | null>(null);
 let fingerprintRequest = $state<{ fingerprint: string; changed: boolean; resolve: (accepted: boolean) => void } | null>(null);
 let connectionView = $state<'connect' | 'trusted-devices'>('connect');
 let leaveGuard = $state<LeaveGuard | null>(null);
+let reconnect = $state<{ host: string; username: string; countdown: number | null } | null>(null);
+let reconnectController: AbortController | null = null;
+let reconnectCredentials: { host: string; username: string; key: Uint8Array } | null = null;
+let monitorController: AbortController | null = null;
 
 // -----------------------------------------------------------------------------
 
@@ -108,60 +115,195 @@ const navigate = async (view: View): Promise<void> => {
 const requestClose = async (): Promise<void> => {
 	// Permit the single native close only after the active page has approved it.
 	if (await canLeave()) {
+		cancelReconnect();
 		await CloseControlService.AllowClose();
 		await Window.Close();
 	}
 };
 
-const connect = async (host: string, username: string, privateKey: ArrayBuffer): Promise<void> => {
-	// Establish the device session, then keep global UI state aligned with its lifetime and credential policy.
-	busy = true;
+const clearReconnectCredentials = (): void => {
+	reconnectCredentials?.key.fill(0);
+	reconnectCredentials = null;
+};
+
+const stopMonitoring = (): void => {
+	monitorController?.abort();
+	monitorController = null;
+};
+
+const clearSession = (activeClient: Client): boolean => {
+	// Ignore late close events from a previous session after a new client has connected.
+	if (client !== activeClient) {
+		return false;
+	}
+	stopMonitoring();
+	client = null;
+	audioLightClient = null;
+	isAdministrator = false;
+	inputConfiguration = null;
+	lightingConfiguration = null;
+	connectedDevice = null;
+	return true;
+};
+
+const connectAfterCompatibility = async (host: string, username: string, privateKey: Uint8Array, signal?: AbortSignal): Promise<void> => {
+	// Publish the session only after device information and both configurations have loaded.
+	const info = await getDeviceInfo(host, signal);
+	signal?.throwIfAborted();
+	const nextClient = await connectClient(host, username, privateKey, confirmFingerprint, signal);
+	const nextAudioLightClient = new AudioLightClient(nextClient);
+	const closeOnAbort = (): void => {
+		void nextClient.close().catch(() => {});
+	};
+	signal?.addEventListener('abort', closeOnAbort, { once: true });
+	let configuration: { input: InputConfig; lighting: LightingConfig };
 	try {
-		await checkDeviceCompatibility(host);
-		const nextClient = await connectClient(host, username, privateKey, confirmFingerprint);
-		const nextAudioLightClient = new AudioLightClient(nextClient);
-		let configuration: { input: InputConfig; lighting: LightingConfig };
+		signal?.throwIfAborted();
+		configuration = await readConfiguration(nextAudioLightClient);
+		signal?.throwIfAborted();
+	} catch (error) {
 		try {
-			configuration = await readConfiguration(nextAudioLightClient);
-		} catch (error) {
-			try {
-				await nextClient.close();
-			} catch {
-				/* A failed read can close the temporary session. */
-			}
-			throw error;
+			await nextClient.close();
+		} catch {
+			/* A failed read can close the temporary session. */
 		}
-		client = nextClient;
-		audioLightClient = nextAudioLightClient;
-		isAdministrator = nextClient.isAdmin;
-		inputConfiguration = configuration.input;
-		lightingConfiguration = configuration.lighting;
-		nextClient.on('close', (event) => {
-			if (client === nextClient) {
-				client = null;
-				audioLightClient = null;
-				isAdministrator = false;
-				inputConfiguration = null;
-				lightingConfiguration = null;
-				if (disconnectingClient !== nextClient) {
-					showNotice({ tone: 'error', message: `Connection closed${event.reason ? `: ${event.reason}` : '.'}` });
+		throw error;
+	} finally {
+		signal?.removeEventListener('abort', closeOnAbort);
+	}
+	client = nextClient;
+	audioLightClient = nextAudioLightClient;
+	isAdministrator = nextClient.isAdmin;
+	inputConfiguration = configuration.input;
+	lightingConfiguration = configuration.lighting;
+	connectedDevice = { host, info };
+	nextClient.on('close', (event) => {
+		if (clearSession(nextClient)) {
+			if (disconnectingClient !== nextClient) {
+				showNotice({ tone: 'error', message: `Connection closed${event.reason ? `: ${event.reason}` : '.'}` });
+				if (reconnectCredentials) {
+					startReconnect();
 				}
 			}
-		});
-		if (nextClient.mustChangeCredentials) {
-			activeView = 'change-credentials';
-		} else {
-			activeView = isAdministrator ? 'lighting' : 'change-credentials';
+		}
+	});
+	const monitor = new AbortController();
+	monitorController = monitor;
+	// Pause probes during reboot and firmware upload, when the device may not respond normally.
+	void monitorConnection(
+		(probeSignal) => probeDeviceAvailability(host, probeSignal),
+		monitor.signal,
+		() => busy || firmwareUploading || disconnectingClient === nextClient,
+		() => {
+			if (clearSession(nextClient)) {
+				showNotice({ tone: 'error', message: 'Connection to the device was lost.' });
+				void nextClient.close().catch(() => {});
+				startReconnect();
+			}
+		}
+	);
+	if (nextClient.mustChangeCredentials) {
+		activeView = 'change-credentials';
+	} else {
+		activeView = isAdministrator ? 'lighting' : 'change-credentials';
+	}
+};
+
+const connect = async (host: string, username: string, privateKey: Uint8Array): Promise<void> => {
+	// A protection failure disables reconnect but must not prevent an otherwise valid login.
+	busy = true;
+	let encrypted: Uint8Array | null = null;
+	let protectionFailed = false;
+	try {
+		try {
+			encrypted = await protectKey(privateKey);
+		} catch {
+			protectionFailed = true;
+		}
+		await checkDeviceCompatibility(host);
+		await connectAfterCompatibility(host, username, privateKey);
+		clearReconnectCredentials();
+		if (encrypted) {
+			reconnectCredentials = { host, username, key: encrypted };
+			encrypted = null;
+		} else if (protectionFailed) {
+			showNotice({ tone: 'error', message: 'Automatic reconnection is unavailable because session credentials could not be protected.' });
 		}
 	} catch (error) {
-		isAdministrator = false;
-		audioLightClient = null;
-		inputConfiguration = null;
-		lightingConfiguration = null;
 		showNotice(errorNotice(error));
 	} finally {
+		encrypted?.fill(0);
 		busy = false;
 	}
+};
+
+const cancelReconnect = (): void => {
+	// Resolve any fingerprint prompt before discarding the protected session credentials.
+	reconnectController?.abort();
+	reconnectController = null;
+	finishFingerprint(false);
+	reconnect = null;
+	clearReconnectCredentials();
+};
+
+const startReconnect = (afterReboot = false): void => {
+	// Keep one reconnect attempt active and retain the encrypted key only for its session.
+	const credentials = reconnectCredentials;
+	if (!credentials || reconnectController) {
+		return;
+	}
+	const controller = new AbortController();
+	reconnectController = controller;
+	connectionView = 'connect';
+	reconnect = { host: credentials.host, username: credentials.username, countdown: null };
+	void (async () => {
+		try {
+			if (afterReboot) {
+				await waitForReconnect(controller.signal, (countdown) => {
+					if (reconnect) {
+						reconnect.countdown = countdown;
+					}
+				});
+			}
+			await retryCompatibility(
+				() => checkDeviceCompatibility(credentials.host, controller.signal),
+				controller.signal,
+				(countdown) => {
+					if (reconnect) {
+						reconnect.countdown = countdown;
+					}
+				}
+			);
+			const key = await unprotectKey(credentials.key, controller.signal);
+			// The decrypted key is needed only for this connection attempt.
+			try {
+				await connectAfterCompatibility(credentials.host, credentials.username, key, controller.signal);
+			} finally {
+				key.fill(0);
+			}
+		} catch (error) {
+			if (!controller.signal.aborted) {
+				clearReconnectCredentials();
+				showNotice(errorNotice(error));
+			}
+		} finally {
+			if (reconnectController === controller) {
+				reconnectController = null;
+				reconnect = null;
+			}
+		}
+	})();
+};
+
+const reconnectAfterReboot = (): void => {
+	// Replace an in-flight attempt so the device has time to begin its scheduled reboot.
+	if (reconnectController) {
+		reconnectController.abort();
+		reconnectController = null;
+		finishFingerprint(false);
+		reconnect = null;
+	}
+	startReconnect(true);
 };
 
 const disconnect = async (): Promise<void> => {
@@ -174,13 +316,8 @@ const disconnect = async (): Promise<void> => {
 	disconnectingClient = activeClient;
 	try {
 		await activeClient.close();
-		if (client === activeClient) {
-			client = null;
-			audioLightClient = null;
-			isAdministrator = false;
-			inputConfiguration = null;
-			lightingConfiguration = null;
-		}
+		clearSession(activeClient);
+		clearReconnectCredentials();
 		showNotice({ tone: 'info', message: 'Disconnected from device.' });
 	} catch (error) {
 		showNotice(errorNotice(error));
@@ -201,21 +338,18 @@ const reboot = async (): Promise<void> => {
 	disconnectingClient = activeClient;
 	try {
 		await activeClient.rebootCommand();
-		if (client === activeClient) {
-			client = null;
-			audioLightClient = null;
-			isAdministrator = false;
-			inputConfiguration = null;
-			lightingConfiguration = null;
-		}
-		try {
-			await activeClient.close();
-		} catch {
-			// The reboot normally closes the WebSocket before the explicit local close completes.
-		}
-		showNotice({ tone: 'info', message: 'Device is rebooting. Reconnect when it is available.' });
+		clearSession(activeClient);
+		void activeClient.close().catch(() => {});
+		reconnectAfterReboot();
+		showNotice({
+			tone: 'info',
+			message: reconnectCredentials ? 'Device is rebooting. Reconnecting…' : 'Device is rebooting. Reconnect when it is available.'
+		});
 	} catch (error) {
 		showNotice(errorNotice(error));
+		if (!client && reconnectCredentials) {
+			startReconnect();
+		}
 	} finally {
 		if (disconnectingClient === activeClient) {
 			disconnectingClient = null;
@@ -224,25 +358,16 @@ const reboot = async (): Promise<void> => {
 	}
 };
 
-const completeFirmwareUpgrade = async (): Promise<void> => {
+const completeFirmwareUpgrade = async (activeClient: Client): Promise<void> => {
 	// The device may restart after accepting its image, so leave the workspace even if its close request cannot complete.
-	if (!client) {
-		return;
-	}
-	const activeClient = client;
 	disconnectingClient = activeClient;
 	try {
-		await activeClient.close();
-	} catch {
-		// Firmware activation can close the session before the explicit client close reaches the device.
-	} finally {
-		if (client === activeClient) {
-			client = null;
-			audioLightClient = null;
-			isAdministrator = false;
-			inputConfiguration = null;
-			lightingConfiguration = null;
+		clearSession(activeClient);
+		void activeClient.close().catch(() => {});
+		if (!client) {
+			reconnectAfterReboot();
 		}
+	} finally {
 		if (disconnectingClient === activeClient) {
 			disconnectingClient = null;
 		}
@@ -261,13 +386,21 @@ onMount(() => {
 	<div class="h-screen overflow-hidden pt-14">
 		{#if !client}
 			{#if connectionView === 'connect'}
-				<ConnectionPage {busy} onconnect={connect} ontrusteddevices={() => (connectionView = 'trusted-devices')} />
+				<ConnectionPage
+					{busy}
+					{reconnect}
+					oncancelreconnect={cancelReconnect}
+					onconnect={connect}
+					ontrusteddevices={() => (connectionView = 'trusted-devices')}
+				/>
 			{:else}
 				<TrustedDevicesPage onback={() => (connectionView = 'connect')} />
 			{/if}
-		{:else}
+		{:else if connectedDevice}
 			<WorkspaceShell
 				{client}
+				deviceName={connectedDevice.info.device}
+				deviceHost={connectedDevice.host}
 				{activeView}
 				{isAdministrator}
 				busy={busy || firmwareUploading}
@@ -285,6 +418,7 @@ onMount(() => {
 						client={audioLightClient}
 						{inputConfiguration}
 						{lightingConfiguration}
+						gpio={connectedDevice.info.gpio}
 						onconfigurationchange={(configuration) => (inputConfiguration = configuration)}
 						onrefresh={refreshConfiguration}
 						onnotice={showNotice}
@@ -295,6 +429,7 @@ onMount(() => {
 						client={audioLightClient}
 						{inputConfiguration}
 						{lightingConfiguration}
+						gpio={connectedDevice.info.gpio}
 						onconfigurationchange={(configuration) => (lightingConfiguration = configuration)}
 						onrefresh={refreshConfiguration}
 						onnotice={showNotice}

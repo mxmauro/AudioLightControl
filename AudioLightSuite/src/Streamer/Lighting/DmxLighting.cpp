@@ -8,10 +8,6 @@
 
 // -----------------------------------------------------------------------------
 
-static LPCSTR GetLegacyProcessorType(_In_ const std::string &strEffect) noexcept;
-
-// -----------------------------------------------------------------------------
-
 CDmxLighting::CDmxLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept : CBaseLighting(cAudioProcessors)
 {
 }
@@ -114,12 +110,13 @@ VOID CDmxLighting::TimerTick() noexcept
     RenderUniversePreview();
 }
 
-HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                         _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept
 {
     std::vector<ResolvedFixture_t> vecResolvedFixtures;
     BOOL aUsedChannels[DMX_UNIVERSE_SIZE]{};
     SIZE_T nDeviceFixture = 0;
+    SIZE_T nConfigFixture = 0;
 
     auto Fail = [&](LPCWSTR szReason) -> HRESULT
     {
@@ -127,7 +124,7 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClien
         return E_INVALIDARG;
     };
 
-    if (sLighting.eType != CIotCommClient::LightingTypeDmx)
+    if (sLighting.eType != CAudioLightNodeClient::LightingTypeDmx)
     {
         return Fail(L"Configured as DMX but device output type differs");
     }
@@ -149,33 +146,13 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClien
             BOOL bHasUV, bHasUVFine;
             BOOL bHasPan, bHasPanFine, bHasTilt, bHasTiltFine;
 
-            // Resolve legacy semantic providers so DMX pan, tilt, dimmer, and strobe channels retain stack behavior.
-            for (const CConfig::EffectStack &vecStack : sConfigFixture.sEffects.vecStacks)
-            {
-                for (const CConfig::EffectReference &sEffect : vecStack)
-                {
-                    LPCSTR szProcessorType = GetLegacyProcessorType(sEffect.strId);
-                    CBaseAudioProcessor *lpAudioProcessor;
-
-                    if (!szProcessorType)
-                    {
-                        continue;
-                    }
-                    lpAudioProcessor = m_cAudioProcessors.FindByType(szProcessorType);
-                    if (!lpAudioProcessor)
-                    {
-                        return Fail(L"A configured audio processor is unavailable");
-                    }
-
-                    sFixture.vecAudioProcessors.push_back(lpAudioProcessor);
-                }
-            }
             sFixture.cEffectDirector = std::make_shared<CLightingEffectDirector>();
             if (FAILED(sFixture.cEffectDirector->Initialize(sConfigFixture.sEffects, m_cAudioProcessors, 0,
-                                                            static_cast<ULONGLONG>(nDeviceFixture + 1))))
+                                                            static_cast<ULONGLONG>(nConfigFixture + 1))))
             {
                 return Fail(L"Unable to initialize configured effects");
             }
+            nConfigFixture++;
             if (sConfigFixture.bCustom != FALSE)
             {
                 sFixture.nStartChannel = sConfigFixture.nStartChannel;
@@ -183,7 +160,7 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClien
             }
             else
             {
-                const CIotCommClient::LightingDmxFixture_t *lpDeviceFixture;
+                const CAudioLightNodeClient::LightingDmxFixture_t *lpDeviceFixture;
                 WCHAR szDeviceTypeW[33];
                 int iDeviceTypeLen;
                 SIZE_T nBegin = 0, nEnd;
@@ -243,87 +220,87 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClien
                 // Cache semantic mappings and their fine-channel pairs in a single validation pass.
                 switch (nMapping)
                 {
-                    case CIotCommClient::DmxFixtureChannelMappingDimmer:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
                         sFixture.bHasDimmerMapping = TRUE;
                         bHasDimmer = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingDimmerFine:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
                         sFixture.bHasDimmerMapping = TRUE;
                         bHasDimmerFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorRed:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasRed = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorRed16:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasRedFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorGreen:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasGreen = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorGreen16:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasGreenFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorBlue:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasBlue = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorBlue16:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
                         sFixture.bHasRgbMapping = TRUE;
                         bHasBlueFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorWhite:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
                         sFixture.bHasWhiteMapping = TRUE;
                         bHasWhite = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorWhite16:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
                         sFixture.bHasWhiteMapping = TRUE;
                         bHasWhiteFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorUV:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
                         sFixture.bHasUVMapping = TRUE;
                         bHasUV = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingColorUV16:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
                         sFixture.bHasUVMapping = TRUE;
                         bHasUVFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingPan:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
                         sFixture.bHasPanMapping = TRUE;
                         bHasPan = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingPanFine:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
                         sFixture.bHasPanMapping = TRUE;
                         bHasPanFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingTilt:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
                         sFixture.bHasTiltMapping = TRUE;
                         bHasTilt = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingTiltFine:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
                         sFixture.bHasTiltMapping = TRUE;
                         bHasTiltFine = TRUE;
                         break;
 
-                    case CIotCommClient::DmxFixtureChannelMappingStrobe:
+                    case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
                         sFixture.bHasStrobeMapping = TRUE;
                         break;
                 }
@@ -403,9 +380,7 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
 {
     USHORT nRed = 0, nGreen = 0, nBlue = 0, nWhite = 0, nUV = 0, nDimmer = USHRT_MAX;
     USHORT nPan = 0x7FFF, nTilt = 0x7FFF;
-    BOOL bHasRGBColor = FALSE, bHasWhiteColor = FALSE, bHasUVColor = FALSE, bHasDimmer = FALSE;
-    BOOL bHasPan = FALSE, bHasTilt = FALSE, bHasStrobe = FALSE, bStrobe = FALSE;
-    CBaseAudioProcessor *lpRGBColorProcessor = nullptr, *lpWhiteColorProcessor = nullptr;
+    BOOL bHasRGBColor = FALSE, bHasWhiteColor = FALSE, bStrobe = FALSE;
     SIZE_T nOffset = sFixture.nStartChannel - 1;
 
     if (bFixed != FALSE)
@@ -419,70 +394,19 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
     {
         if (sFixture.cEffectDirector)
         {
-            CBaseAudioProcessor::RGB sColor;
+            const CLightingEffectDirector::Output &sOutput = sFixture.cEffectDirector->GetOutput();
 
-            if (sFixture.cEffectDirector->GetUniformColor(sColor) != FALSE)
-            {
-                nRed = sColor.uRed;
-                nGreen = sColor.uGreen;
-                nBlue = sColor.uBlue;
-                bHasRGBColor = TRUE;
-            }
-        }
-        for (CBaseAudioProcessor *lpAudioProcessor : sFixture.vecAudioProcessors)
-        {
-            // Each semantic channel is claimed by the first configured processor that provides it.
-            if (sFixture.bHasRgbMapping != FALSE || sFixture.bHasWhiteMapping != FALSE)
-            {
-                if (bHasRGBColor == FALSE && lpAudioProcessor->HasRGBColor() != FALSE)
-                {
-                    CBaseAudioProcessor::RGB sColor = lpAudioProcessor->GetRGBColor();
-
-                    nRed = sColor.uRed;
-                    nGreen = sColor.uGreen;
-                    nBlue = sColor.uBlue;
-                    bHasRGBColor = TRUE;
-                    lpRGBColorProcessor = lpAudioProcessor;
-                }
-                if (bHasWhiteColor == FALSE && lpAudioProcessor->HasWhiteColor() != FALSE)
-                {
-                    nWhite = lpAudioProcessor->GetWhiteColor();
-                    bHasWhiteColor = TRUE;
-                    lpWhiteColorProcessor = lpAudioProcessor;
-                }
-            }
-            if (sFixture.bHasUVMapping != FALSE && bHasUVColor == FALSE && lpAudioProcessor->HasUVColor() != FALSE)
-            {
-                nUV = lpAudioProcessor->GetUVColor();
-                bHasUVColor = TRUE;
-            }
-            if (sFixture.bHasDimmerMapping != FALSE && bHasDimmer == FALSE && lpAudioProcessor->HasDimmer() != FALSE)
-            {
-                nDimmer = lpAudioProcessor->GetDimmer();
-                bHasDimmer = TRUE;
-            }
-            if (sFixture.bHasPanMapping != FALSE && bHasPan == FALSE && lpAudioProcessor->HasPan() != FALSE)
-            {
-                nPan = static_cast<USHORT>(static_cast<INT32>(lpAudioProcessor->GetPan()) + 32768);
-                bHasPan = TRUE;
-            }
-            if (sFixture.bHasTiltMapping != FALSE && bHasTilt == FALSE && lpAudioProcessor->HasTilt() != FALSE)
-            {
-                nTilt = static_cast<USHORT>(static_cast<INT32>(lpAudioProcessor->GetTilt()) + 32768);
-                bHasTilt = TRUE;
-            }
-            if (sFixture.bHasStrobeMapping != FALSE && bHasStrobe == FALSE && lpAudioProcessor->HasStrobe() != FALSE)
-            {
-                bStrobe = lpAudioProcessor->GetStrobe();
-                bHasStrobe = TRUE;
-            }
-        }
-
-        // An RGBW fixture cannot combine RGB and White values from separate processors.
-        if (sFixture.bHasRgbMapping != FALSE && sFixture.bHasWhiteMapping != FALSE && bHasRGBColor != FALSE &&
-            bHasWhiteColor != FALSE && lpRGBColorProcessor != lpWhiteColorProcessor)
-        {
-            bHasWhiteColor = FALSE;
+            nRed = sOutput.sColor.uRed;
+            nGreen = sOutput.sColor.uGreen;
+            nBlue = sOutput.sColor.uBlue;
+            nWhite = sOutput.uWhite;
+            nUV = sOutput.uUV;
+            nDimmer = sOutput.uDimmer;
+            nPan = static_cast<USHORT>(static_cast<INT32>(sOutput.sPan) + 32768);
+            nTilt = static_cast<USHORT>(static_cast<INT32>(sOutput.sTilt) + 32768);
+            bStrobe = sOutput.bStrobe;
+            bHasRGBColor = sOutput.bHasColor;
+            bHasWhiteColor = sOutput.bHasWhite;
         }
     }
 
@@ -514,71 +438,71 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
 
         switch (nMapping)
         {
-            case CIotCommClient::DmxFixtureChannelMappingDimmer:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
                 uValue = static_cast<BYTE>(nDimmer >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingDimmerFine:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
                 uValue = static_cast<BYTE>(nDimmer);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorRed:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
                 uValue = static_cast<BYTE>(nRed >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorRed16:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
                 uValue = static_cast<BYTE>(nRed);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorGreen:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
                 uValue = static_cast<BYTE>(nGreen >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorGreen16:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
                 uValue = static_cast<BYTE>(nGreen);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorBlue:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
                 uValue = static_cast<BYTE>(nBlue >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorBlue16:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
                 uValue = static_cast<BYTE>(nBlue);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorWhite:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
                 uValue = static_cast<BYTE>(nWhite >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorWhite16:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
                 uValue = static_cast<BYTE>(nWhite);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorUV:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
                 uValue = static_cast<BYTE>(nUV >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingColorUV16:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
                 uValue = static_cast<BYTE>(nUV);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingPan:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
                 uValue = static_cast<BYTE>(nPan >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingPanFine:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
                 uValue = static_cast<BYTE>(nPan);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingTilt:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
                 uValue = static_cast<BYTE>(nTilt >> 8);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingTiltFine:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
                 uValue = static_cast<BYTE>(nTilt);
                 break;
 
-            case CIotCommClient::DmxFixtureChannelMappingStrobe:
+            case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
                 uValue = bStrobe ? 0xFF : 0x00;
                 break;
 
@@ -592,23 +516,6 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
 }
 
 // -----------------------------------------------------------------------------
-
-static LPCSTR GetLegacyProcessorType(_In_ const std::string &strEffect) noexcept
-{
-    if (strEffect == "spectrum-color")
-    {
-        return "SpectrumColor";
-    }
-    if (strEffect == "treble-strobe")
-    {
-        return "TrebleStrobe";
-    }
-    if (strEffect == "band-spectrum")
-    {
-        return "BandSpectrum";
-    }
-    return nullptr;
-}
 
 HRESULT CDmxLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept
 {

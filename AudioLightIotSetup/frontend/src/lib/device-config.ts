@@ -8,6 +8,7 @@ import {
 	type Rgb5050LightingConfig,
 	type Ws281xLightingConfig
 } from './audiolight/client';
+import type { DeviceInfo } from './session';
 
 const DMX_SPECIAL_CHANNEL_ENTRIES = [
 	['Dimmer', 0x0100],
@@ -83,10 +84,50 @@ export const toLightingConfiguration = (configuration: DeviceConfiguration[]): L
 		};
 	});
 
-export const getInputConfigurationValidationErrors = (input: InputConfig, lighting: LightingConfig): Record<string, string> =>
-	toErrorMap(getConfigurationValidationErrors(input, lighting), 'input');
-export const getLightingConfigurationValidationErrors = (lighting: DeviceConfiguration[], input: InputConfig): Record<string, string> =>
-	toErrorMap(getConfigurationValidationErrors(input, toLightingConfiguration(lighting)), 'lighting');
+export const getInputConfigurationValidationErrors = (
+	input: InputConfig,
+	lighting: LightingConfig,
+	gpio: DeviceInfo['gpio']
+): Record<string, string> => ({
+	...toErrorMap(getConfigurationValidationErrors(input, lighting), 'input'),
+	...gpioErrors(Object.entries(input), gpio)
+});
+export const getLightingConfigurationValidationErrors = (
+	lighting: DeviceConfiguration[],
+	input: InputConfig,
+	gpio: DeviceInfo['gpio']
+): Record<string, string> => ({
+	...toErrorMap(getConfigurationValidationErrors(input, toLightingConfiguration(lighting)), 'lighting'),
+	...gpioErrors(
+		lighting.flatMap((output, index) => {
+			const fields =
+				output.output === 'dmx'
+					? ['txGpio']
+					: output.output === 'rgb5050'
+						? ['redGpio', 'greenGpio', 'blueGpio']
+						: ['dataGpio', 'mirrorGpio'];
+			return Object.entries(output)
+				.filter(([field]) => fields.includes(field))
+				.map(([field, value]) => [`outputs.${index}.${field}`, value] as [string, unknown]);
+		}),
+		gpio
+	)
+});
+
+const gpioErrors = (fields: [string, unknown][], gpio: DeviceInfo['gpio']): Record<string, string> => {
+	const errors: Record<string, string> = {};
+	for (const [field, pin] of fields) {
+		if (pin === undefined) {
+			continue;
+		}
+		if (typeof pin !== 'number' || !Number.isInteger(pin) || pin < GPIO_MIN || pin >= gpio.count) {
+			errors[field] = `GPIO pin must be between ${GPIO_MIN} and ${gpio.count - 1}.`;
+		} else if (gpio.reserved.includes(pin)) {
+			errors[field] = `GPIO ${pin} is reserved and cannot be used.`;
+		}
+	}
+	return errors;
+};
 
 const toErrorMap = (errors: ReturnType<typeof getConfigurationValidationErrors>, source: 'input' | 'lighting'): Record<string, string> => {
 	const result: Record<string, string> = {};

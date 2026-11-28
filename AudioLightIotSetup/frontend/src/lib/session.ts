@@ -1,4 +1,5 @@
 import { Client } from '@mxmauro/iot-comm.js';
+import { GPIO_MAX } from './audiolight/config';
 
 const LAST_HOST_KEY = 'audiolight.setup.last-host';
 const TRUSTED_FINGERPRINTS_KEY = 'audiolight.setup.trusted-fingerprints';
@@ -12,6 +13,11 @@ export type TrustedDevice = {
 	host: string;
 	fingerprint: string;
 	trusted: boolean;
+};
+
+export type DeviceInfo = {
+	device: string;
+	gpio: { count: number; reserved: number[] };
 };
 
 type StoredDevice = {
@@ -56,6 +62,7 @@ export const decodeBase64Key = (value: string, expectedLength: number, label: st
 		const binary = atob(normalized);
 		const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
 		if (bytes.byteLength !== expectedLength) {
+			bytes.fill(0);
 			throw new Error();
 		}
 		return bytes.buffer;
@@ -64,15 +71,34 @@ export const decodeBase64Key = (value: string, expectedLength: number, label: st
 	}
 };
 
-export const checkDeviceCompatibility = async (host: string): Promise<void> => {
+export const checkDeviceCompatibility = async (host: string, signal?: AbortSignal): Promise<void> => {
 	// Reject incompatible devices before an authenticated WebSocket connection is attempted.
 	if (!isValidHost(host)) {
 		throw new Error('Unable to verify AudioLightNode firmware. Check the device host and try again.');
 	}
 	try {
-		const versionResponse = await Client.getDeviceVersion(host);
-		const version = versionResponse && parseSemanticVersion(versionResponse.version);
-		if (!versionResponse || !version || versionResponse.project !== 'AudioLightNode') {
+		const timeout = AbortSignal.timeout(10000);
+		const response = await fetch(`http://${normalizeHost(host)}/version`, {
+			headers: { Accept: 'application/json' },
+			cache: 'no-store',
+			signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+		});
+		if (!response.ok) {
+			throw new Error('Invalid version endpoint response.');
+		}
+		const versionResponse: unknown = await response.json();
+		if (
+			typeof versionResponse !== 'object' ||
+			versionResponse === null ||
+			!('version' in versionResponse) ||
+			typeof versionResponse.version !== 'string' ||
+			!('project' in versionResponse) ||
+			versionResponse.project !== 'AudioLightNode'
+		) {
+			throw new Error('Invalid version endpoint response.');
+		}
+		const version = parseSemanticVersion(versionResponse.version);
+		if (!version) {
 			throw new Error('Invalid version endpoint response.');
 		}
 		const minimumVersion = parseSemanticVersion(MINIMUM_SUPPORTED_FIRMWARE_VERSION);
@@ -84,6 +110,57 @@ export const checkDeviceCompatibility = async (host: string): Promise<void> => {
 		}
 	} catch {
 		throw new Error('Unable to verify AudioLightNode firmware. Check that the selected host is an AudioLightNode and try again.');
+	}
+};
+
+export const probeDeviceAvailability = async (host: string, signal: AbortSignal): Promise<void> => {
+	// OPTIONS uses the device's CORS handler without consuming its protected-request rate limit.
+	const response = await fetch(`http://${normalizeHost(host)}/version`, { method: 'OPTIONS', cache: 'no-store', signal });
+	if (!response.ok) {
+		throw new Error('Device is unavailable.');
+	}
+};
+
+export const getDeviceInfo = async (host: string, signal?: AbortSignal): Promise<DeviceInfo> => {
+	// Validate device-supplied limits before using them in forms or configuration validation.
+	try {
+		const normalizedHost = normalizeHost(host);
+		const response = await fetch(`http://${normalizedHost}/device/info`, { signal });
+		if (!response.ok) {
+			throw new Error();
+		}
+		const value: unknown = await response.json();
+		if (typeof value !== 'object' || value === null || !('device' in value) || !('gpio' in value)) {
+			throw new Error();
+		}
+		const { device, gpio } = value;
+		if (
+			typeof device !== 'string' ||
+			!device.trim() ||
+			device.length > 128 ||
+			typeof gpio !== 'object' ||
+			gpio === null ||
+			!('count' in gpio) ||
+			!('reserved' in gpio) ||
+			typeof gpio.count !== 'number' ||
+			!Number.isInteger(gpio.count) ||
+			gpio.count < 1 ||
+			gpio.count > GPIO_MAX + 1 ||
+			!Array.isArray(gpio.reserved)
+		) {
+			throw new Error();
+		}
+		const count = gpio.count;
+		if (
+			gpio.reserved.length > count ||
+			gpio.reserved.some((pin: unknown) => typeof pin !== 'number' || !Number.isInteger(pin) || pin < 0 || pin >= count) ||
+			new Set(gpio.reserved).size !== gpio.reserved.length
+		) {
+			throw new Error();
+		}
+		return { device, gpio: { count: gpio.count, reserved: gpio.reserved } };
+	} catch {
+		throw new Error('Unable to retrieve device information. Check the device host and try again.');
 	}
 };
 
@@ -103,8 +180,9 @@ export const forgetTrustedFingerprint = (host: string): void => {
 export const connectClient = async (
 	host: string,
 	username: string,
-	privateKey: ArrayBuffer,
-	confirmFingerprint: (fingerprint: string, changed: boolean) => Promise<boolean>
+	privateKey: Uint8Array,
+	confirmFingerprint: (fingerprint: string, changed: boolean) => Promise<boolean>,
+	signal?: AbortSignal
 ): Promise<Client> => {
 	// Ask before trusting changed fingerprints and persist the resulting trust decision.
 	const client = new Client();
@@ -112,12 +190,16 @@ export const connectClient = async (
 		hostname: host,
 		username,
 		privateKey,
+		signal,
 		verifyServerFingerprint: async (fingerprint) => {
 			const stored = getStoredDevices()[host];
 			if (stored?.fingerprint === fingerprint) {
 				return stored.trusted;
 			}
 			const accepted = await confirmFingerprint(fingerprint, !!stored);
+			if (signal?.aborted) {
+				return false;
+			}
 			saveFingerprintStatus(host, fingerprint, accepted);
 			return accepted;
 		}

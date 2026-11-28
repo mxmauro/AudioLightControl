@@ -10,7 +10,6 @@ import {
 	DMX_SPECIAL_CHANNELS,
 	type DmxColoring,
 	type DmxFixture,
-	GPIO_MAX,
 	GPIO_MIN,
 	getLightingConfigurationValidationErrors,
 	isDmxSpecialChannel,
@@ -18,12 +17,14 @@ import {
 	toLightingConfiguration
 } from '../lib/device-config';
 import { type DmxFixturePreset, fixturesMatch, getDmxFixturePresets, normalizeFixtureType } from '../lib/dmx/fixture-manager';
+import type { DeviceInfo } from '../lib/session';
 import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
 
 let {
 	client,
 	inputConfiguration,
 	lightingConfiguration,
+	gpio,
 	onconfigurationchange,
 	onrefresh,
 	onnotice,
@@ -32,6 +33,7 @@ let {
 	client: AudioLightClient;
 	inputConfiguration: InputConfig;
 	lightingConfiguration: LightingConfig;
+	gpio: DeviceInfo['gpio'];
 	onconfigurationchange: (configuration: LightingConfig) => void;
 	onrefresh: () => Promise<void>;
 	onnotice: (notice: Notice) => void;
@@ -265,7 +267,7 @@ const removeChannel = (outputIndex: number, fixtureIndex: number, channelIndex: 
 };
 
 const requestApply = (): void => {
-	errors = getLightingConfigurationValidationErrors(draft, inputConfiguration);
+	errors = getLightingConfigurationValidationErrors(draft, inputConfiguration, gpio);
 	const invalidOutput = draft.findIndex((_, index) => Object.keys(errors).some((field) => field.startsWith(`outputs.${index}.`)));
 	if (invalidOutput >= 0) {
 		expandedOutputIndex = invalidOutput;
@@ -440,7 +442,7 @@ $effect(() => {
 												class="input"
 												type="number"
 												min={GPIO_MIN}
-												max={GPIO_MAX}
+												max={gpio.count - 1}
 												value={output[field[0] as 'redGpio' | 'greenGpio' | 'blueGpio']}
 												disabled={busy}
 												aria-invalid={!!errors[`outputs.${outputIndex}.${field[0]}`]}
@@ -448,7 +450,7 @@ $effect(() => {
 													updateRgb(
 														outputIndex,
 														field[0] as 'redGpio' | 'greenGpio' | 'blueGpio',
-														getMaximumBoundedInputValue(event.currentTarget, GPIO_MAX)
+														getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1)
 													)}
 											>
 											{#if errors[`outputs.${outputIndex}.${field[0]}`]}
@@ -480,11 +482,11 @@ $effect(() => {
 											class="input"
 											type="number"
 											min={GPIO_MIN}
-											max={GPIO_MAX}
+											max={gpio.count - 1}
 											value={output.txGpio}
 											disabled={busy}
 											aria-invalid={!!errors[`outputs.${outputIndex}.txGpio`]}
-											oninput={(event) => updateDmxTx(outputIndex, getMaximumBoundedInputValue(event.currentTarget, GPIO_MAX))}
+											oninput={(event) => updateDmxTx(outputIndex, getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1))}
 										>
 										{#if errors[`outputs.${outputIndex}.txGpio`]}
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.txGpio`]}</small>
@@ -671,12 +673,12 @@ $effect(() => {
 											class="input"
 											type="number"
 											min={GPIO_MIN}
-											max={GPIO_MAX}
+											max={gpio.count - 1}
 											value={output.dataGpio}
 											disabled={busy}
 											aria-invalid={!!errors[`outputs.${outputIndex}.dataGpio`]}
 											oninput={(event) =>
-												updateWs281x(outputIndex, { dataGpio: getMaximumBoundedInputValue(event.currentTarget, GPIO_MAX) })}
+												updateWs281x(outputIndex, { dataGpio: getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1) })}
 										>
 										{#if errors[`outputs.${outputIndex}.dataGpio`]}
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.dataGpio`]}</small>
@@ -704,12 +706,12 @@ $effect(() => {
 											class="input"
 											type="number"
 											min={GPIO_MIN}
-											max={GPIO_MAX}
+											max={gpio.count - 1}
 											value={output.mirrorGpio}
 											disabled={busy}
 											aria-invalid={!!errors[`outputs.${outputIndex}.mirrorGpio`]}
 											oninput={(event) =>
-												updateWs281x(outputIndex, { mirrorGpio: getMaximumBoundedInputValue(event.currentTarget, GPIO_MAX) })}
+												updateWs281x(outputIndex, { mirrorGpio: getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1) })}
 										>
 										{#if errors[`outputs.${outputIndex}.mirrorGpio`]}
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.mirrorGpio`]}</small>

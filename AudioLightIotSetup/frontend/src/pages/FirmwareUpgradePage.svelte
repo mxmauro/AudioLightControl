@@ -19,7 +19,7 @@ let {
 }: {
 	client: Client;
 	onnotice: (notice: Notice) => void;
-	oncomplete: () => Promise<void>;
+	oncomplete: (client: Client) => Promise<void>;
 	onuploadingchange: (uploading: boolean) => void;
 	registerLeaveGuard: (guard: () => Promise<boolean>) => () => void;
 } = $props();
@@ -93,8 +93,8 @@ const upload = async (): Promise<void> => {
 			signal: activeController.signal,
 			onProgress: updateProgress
 		});
-		onnotice({ tone: 'success', message: 'Firmware uploaded. Disconnecting from device.' });
-		await oncomplete();
+		onnotice({ tone: 'success', message: 'Firmware uploaded. The device will reboot.' });
+		await oncomplete(client);
 	} catch (error) {
 		if (!activeController.signal.aborted) {
 			onnotice({ tone: 'error', message: errorMessage(error) });

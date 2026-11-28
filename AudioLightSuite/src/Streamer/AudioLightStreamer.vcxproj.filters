@@ -209,6 +209,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\Common\IotComm\AudioLightNodeClient.cpp">
+      <Filter>Source Files\Common\IotComm</Filter>
+    </ClCompile>
     <ClCompile Include="..\Common\IotComm\IotCommClient.cpp">
       <Filter>Source Files\Common\IotComm</Filter>
     </ClCompile>
@@ -254,6 +257,9 @@
     </ClInclude>
     <ClInclude Include="Devices\AudioLightNodeDevice.h">
       <Filter>Header Files\Devices</Filter>
+    </ClInclude>
+    <ClInclude Include="Effects\AudioEffectOutput.h">
+      <Filter>Header Files\Effects</Filter>
     </ClInclude>
     <ClInclude Include="Effects\LightingEffects.h">
       <Filter>Header Files\Effects</Filter>
@@ -359,6 +365,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\IotComm\AudioLightNodeClient.h">
+      <Filter>Header Files\Common\IotComm</Filter>
+    </ClInclude>
     <ClInclude Include="..\Common\IotComm\IotCommClient.h">
       <Filter>Header Files\Common\IotComm</Filter>
     </ClInclude>

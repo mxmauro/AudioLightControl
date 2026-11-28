@@ -25,8 +25,6 @@
 class CIotCommClient
 {
 public:
-    static constexpr USHORT CMD_SET_RAW_DMX_CHANNEL_DATA = 4;
-    static constexpr USHORT CMD_SET_RAW_WS281X_RGB_DATA = 5;
     static constexpr HRESULT IOTCOMM_E_UNEXPECTED_SERVER_RESPONSE = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_HTTP, 0x1001);
     static constexpr HRESULT IOTCOMM_E_AUTH_FAILED = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_HTTP, 0x1002);
 
@@ -35,47 +33,12 @@ public:
     static constexpr USHORT CMD_RESET_USER_CREDENTIALS = 0x7FF3;
     static constexpr USHORT CMD_CHANGE_USER_CREDENTIALS = 0x7FF4;
     static constexpr USHORT CMD_UDP_OPEN = 0x7FF8;
-    static constexpr USHORT CMD_SET_MDNS_HOSTNAME = 0x7000;
-    static constexpr USHORT CMD_GET_INPUT_CONFIG = 0x7001;
-    static constexpr USHORT CMD_SET_INPUT_CONFIG = 0x7002;
-    static constexpr USHORT CMD_GET_LIGHTING_CONFIG = 0x7003;
-    static constexpr USHORT CMD_SET_LIGHTING_CONFIG = 0x7004;
-    static constexpr USHORT CMD_REBOOT = 0x7005;
+    static constexpr USHORT CMD_REBOOT = 0x7FF9;
 
     static constexpr BYTE USER_CREATE_FLAG_MUST_CHANGE_CREDENTIALS_ON_NEXT_LOGIN = 0x01;
     static constexpr BYTE USER_CREATE_FLAGS_MASK = USER_CREATE_FLAG_MUST_CHANGE_CREDENTIALS_ON_NEXT_LOGIN;
 
 public:
-    typedef enum LightingType_e : BYTE {
-        LightingTypeDmx = 1,
-        LightingTypeRgb5050 = 2,
-        LightingTypeWs281x = 3
-    } LightingType_t;
-
-    typedef enum DmxFixtureChannelMapping_e : USHORT {
-        DmxFixtureChannelMappingDimmer = 0x0100,
-        DmxFixtureChannelMappingDimmerFine = 0x0101,
-        DmxFixtureChannelMappingColorRed = 0x0102,
-        DmxFixtureChannelMappingColorRed16 = 0x0103,
-        DmxFixtureChannelMappingColorGreen = 0x0104,
-        DmxFixtureChannelMappingColorGreen16 = 0x0105,
-        DmxFixtureChannelMappingColorBlue = 0x0106,
-        DmxFixtureChannelMappingColorBlue16 = 0x0107,
-        DmxFixtureChannelMappingColorWhite = 0x0108,
-        DmxFixtureChannelMappingColorWhite16 = 0x0109,
-        DmxFixtureChannelMappingColorUV = 0x010A,
-        DmxFixtureChannelMappingColorUV16 = 0x010B,
-        DmxFixtureChannelMappingPan = 0x010C,
-        DmxFixtureChannelMappingPanFine = 0x010D,
-        DmxFixtureChannelMappingTilt = 0x010E,
-        DmxFixtureChannelMappingTiltFine = 0x010F,
-        DmxFixtureChannelMappingStrobe = 0x0110,
-
-        DmxFixtureChannelMappingDimmerCoarse = DmxFixtureChannelMappingDimmer,
-        DmxFixtureChannelMappingPanCoarse = DmxFixtureChannelMappingPan,
-        DmxFixtureChannelMappingTiltCoarse = DmxFixtureChannelMappingTilt
-    } DmxFixtureChannelMapping_t;
-
     typedef enum LinkState_e {
         LinkStateDisconnected = 0,
         LinkStateConnecting,
@@ -90,6 +53,7 @@ public:
 
     typedef std::function<VOID(_In_ USHORT /*nCmd*/, _In_ const BYTE* /*lpData*/, _In_ SIZE_T /*nDataLen*/)> MessageReceivedCallback_t;
     typedef std::function<VOID(_In_ USHORT /*nCode*/, _In_opt_z_ LPCSTR /*szReasonA*/, _In_ HRESULT /*hrInternalReason*/)> CloseCallback_t;
+    typedef std::function<HRESULT(CHttpClient &, LPCWSTR, HANDLE)> ConnectPreflightCallback_t;
     typedef std::function<HRESULT(_In_ const DeviceFingerprintInfo_t & /*sInfo*/,
                                   _In_ HANDLE /*hCancelEvent*/)> VerifyDeviceFingerprintCallback_t;
 
@@ -154,6 +118,7 @@ public:
         std::wstring m_strMessage;
     };
 
+public:
     class CCommandResult : public CBaseCommandResult
     {
     public:
@@ -171,87 +136,6 @@ public:
         CCommandResult &operator=(_Inout_ CCommandResult &&) noexcept = default;
     };
 
-    typedef struct InputConfig_s {
-        BYTE nVersion{ 1 };
-        BYTE nResetButtonGpioPin{ 0xFF };
-        BYTE nIrReceiverGpioPin{ 0xFF };
-    } InputConfig_t;
-
-    typedef struct LightingDmxFixture_s {
-        std::string strFixtureType;
-        USHORT nStartChannel{ 0 };
-        std::vector<USHORT> vecColoringEntries;
-    } LightingDmxFixture_t;
-
-    typedef struct LightingOutput_s {
-        LightingType_t eType{ LightingTypeRgb5050 };
-        BYTE nRedGpioPin{ 0 };
-        BYTE nGreenGpioPin{ 0 };
-        BYTE nBlueGpioPin{ 0 };
-        BOOL bActiveLow{ FALSE };
-        USHORT nUniverseSize{ 0 };
-        BYTE nTxGpioPin{ 0 };
-        std::vector<LightingDmxFixture_t> vecFixtures;
-        BYTE nDataGpioPin{ 0 };
-        BYTE nMirrorDataGpioPin{ 0xFF };
-        USHORT nLedCount{ 0 };
-    } LightingOutput_t;
-
-    typedef struct LightingConfig_s {
-        BYTE nVersion{ 1 };
-        std::vector<LightingOutput_t> vecOutputs;
-    } LightingConfig_t;
-
-    class CInputConfigCommandResult : public CBaseCommandResult
-    {
-    public:
-        CInputConfigCommandResult() = default;
-        explicit CInputConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
-        {
-        }
-        CInputConfigCommandResult(_In_ const CInputConfigCommandResult &) = delete;
-        CInputConfigCommandResult(_Inout_ CInputConfigCommandResult &&) noexcept = default;
-        ~CInputConfigCommandResult() = default;
-
-        CInputConfigCommandResult &operator=(_In_ const CInputConfigCommandResult &) = delete;
-        CInputConfigCommandResult &operator=(_Inout_ CInputConfigCommandResult &&) noexcept = default;
-
-        const InputConfig_t &Config() const noexcept
-        {
-            return m_sConfig;
-        }
-
-    private:
-        InputConfig_t m_sConfig{};
-
-        friend class CIotCommClient;
-    };
-
-    class CLightingConfigCommandResult : public CBaseCommandResult
-    {
-    public:
-        CLightingConfigCommandResult() = default;
-        explicit CLightingConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
-        {
-        }
-        CLightingConfigCommandResult(_In_ const CLightingConfigCommandResult &) = delete;
-        CLightingConfigCommandResult(_Inout_ CLightingConfigCommandResult &&) noexcept = default;
-        ~CLightingConfigCommandResult() = default;
-
-        CLightingConfigCommandResult &operator=(_In_ const CLightingConfigCommandResult &) = delete;
-        CLightingConfigCommandResult &operator=(_Inout_ CLightingConfigCommandResult &&) noexcept = default;
-
-        const LightingConfig_t &Config() const noexcept
-        {
-            return m_sConfig;
-        }
-
-    private:
-        LightingConfig_t m_sConfig{};
-
-        friend class CIotCommClient;
-    };
-
 public:
     CIotCommClient() = default;
     CIotCommClient(_In_ const CIotCommClient &) = delete;
@@ -267,7 +151,8 @@ public:
     HRESULT Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
                     _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES],
                     _In_opt_ DWORD dwTimeoutMs = INFINITE, _In_opt_ HANDLE hAbortEvent = nullptr,
-                    _In_opt_ VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback = nullptr) noexcept;
+                    _In_opt_ VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback = nullptr,
+                    _In_opt_ ConnectPreflightCallback_t cPreflight = nullptr) noexcept;
     VOID Close(_In_ USHORT nCode = 1000, _In_opt_z_ LPCSTR szReasonA = nullptr) noexcept;
     VOID ForceClose() noexcept;
 
@@ -289,20 +174,7 @@ public:
                                                 _In_ SIZE_T nOldPrivateKeyLen,
                                                 _In_reads_bytes_(nNewPublicKeyLen) LPCVOID lpNewPublicKey,
                                                 _In_ SIZE_T nNewPublicKeyLen);
-    CCommandResult SetHostNameCommand(_In_z_ LPCSTR szHostNameA);
-    CInputConfigCommandResult GetInputConfigCommand();
-    CCommandResult SetInputConfigCommand(_In_ const InputConfig_t &sConfig);
-    CLightingConfigCommandResult GetLightingConfigCommand();
-    CCommandResult SetLightingConfigCommand(_In_ const LightingConfig_t &sConfig);
     CCommandResult RebootCommand();
-    HRESULT SetRawDmxChannelDataCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                        _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen);
-    HRESULT SetRawDmxChannelDataUdpCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                           _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen);
-    HRESULT SetRawWs281xRgbDataCommand(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
-                                        _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen);
-    HRESULT SetRawWs281xRgbDataUdpCommand(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
-                                           _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen);
 
     static CCommandResult BuildCommandResultFromStandardReply(_In_ std::vector<BYTE> &reply);
 
@@ -342,17 +214,6 @@ private:
 
     VOID NotifyClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hRes);
 
-    static CInputConfigCommandResult BuildInputConfigCommandResult(_In_ const std::vector<BYTE> &reply);
-    static CLightingConfigCommandResult BuildLightingConfigCommandResult(_In_ const std::vector<BYTE> &reply);
-    static HRESULT BuildInputConfigPayload(_In_ const InputConfig_t &sConfig, _Out_ std::vector<BYTE> &payload) noexcept;
-    static HRESULT BuildLightingConfigPayload(_In_ const LightingConfig_t &sConfig, _Out_ std::vector<BYTE> &payload) noexcept;
-    static HRESULT BuildRawDmxChannelDataPayload(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                                  _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen,
-                                                  _Out_ std::vector<BYTE> &payload) noexcept;
-    static HRESULT BuildRawWs281xRgbDataPayload(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
-                                                 _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen,
-                                                 _Out_ std::vector<BYTE> &payload) noexcept;
-
 private:
     typedef struct PendingReply_s {
         HRESULT volatile hRes{ S_FALSE };
@@ -365,6 +226,7 @@ private:
         CHAR szReasonA[124]{};
     } WaitingClose_t;
 
+private:
     CReaderWriterMutex m_cCbRwMutex;
     MessageReceivedCallback_t m_cMessageReceivedCallback;
     CloseCallback_t m_cCloseCallback;

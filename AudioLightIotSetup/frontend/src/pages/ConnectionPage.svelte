@@ -7,11 +7,15 @@ import { errorMessage } from '../lib/ui';
 
 let {
 	busy = false,
+	reconnect,
+	oncancelreconnect,
 	onconnect,
 	ontrusteddevices
 }: {
 	busy?: boolean;
-	onconnect: (host: string, username: string, key: ArrayBuffer) => Promise<void>;
+	reconnect: { host: string; username: string; countdown: number | null } | null;
+	oncancelreconnect: () => void;
+	onconnect: (host: string, username: string, key: Uint8Array) => Promise<void>;
 	ontrusteddevices: () => void;
 } = $props();
 let host = $state(getLastHost());
@@ -39,11 +43,15 @@ const submit = async (): Promise<void> => {
 		errors.privateKey = errorMessage(error);
 	}
 	if (Object.keys(errors).length > 0 || !key) {
+		if (key) {
+			new Uint8Array(key).fill(0);
+		}
 		return;
 	}
+	// Drop the input string before any asynchronous work; the decoded bytes are wiped below.
+	privateKey = '';
 	try {
-		await onconnect(normalizeHost(host), username.trim(), key);
-		privateKey = '';
+		await onconnect(normalizeHost(host), username.trim(), new Uint8Array(key));
 	} finally {
 		new Uint8Array(key).fill(0);
 	}
@@ -62,66 +70,74 @@ const openTrustedDevices = (): void => {
 
 <main class="flex h-full min-h-0 items-center overflow-y-auto p-4">
 	<section class="card bg-surface-100-900 mx-auto w-full max-w-3xl space-y-4 p-4">
-		<header>
-			<h1 class="text-base font-semibold text-primary-600-400">Connect to a lighting device</h1>
-		</header>
-		<hr class="border-primary-600-400">
-		<form class="space-y-6" onsubmit={handleSubmit} novalidate>
-			<div class="space-y-2">
-				<label class="label"
-					><span class="label-text">Device host</span>
-					<input class="input" bind:value={host} placeholder="audiolight.local:80" disabled={busy} aria-invalid={!!errors.host}>
-					{#if errors.host}
-						<small class="text-error-600-400">{errors.host}</small>
-					{/if}</label
-				>
-				<label class="label"
-					><span class="label-text">User name</span>
-					<input class="input" bind:value={username} autocomplete="username" disabled={busy} aria-invalid={!!errors.username}>
-					{#if errors.username}
-						<small class="text-error-600-400">{errors.username}</small>
-					{/if}</label
-				>
-				<label class="label"
-					><span class="label-text">Private key</span>
-					<div class="relative">
-						<input
-							class="input !pr-12"
-							type={showPrivateKey ? 'text' : 'password'}
-							bind:value={privateKey}
-							placeholder="Base64-encoded 32-byte key"
-							autocomplete="off"
-							disabled={busy}
-							aria-invalid={!!errors.privateKey}
-						>
-						<button
-							class="btn-icon absolute inset-y-0 right-0 my-auto mr-1"
-							type="button"
-							aria-label={showPrivateKey ? 'Hide private key' : 'Show private key'}
-							disabled={busy}
-							onclick={() => (showPrivateKey = !showPrivateKey)}
-						>
-							{#if showPrivateKey}
-								<EyeOffIcon />
-							{:else}
-								<EyeIcon />
-							{/if}
+		{#if reconnect}
+			<header><h1 class="text-base font-semibold text-primary-600-400">Reconnecting to device</h1></header>
+			<hr class="border-primary-600-400">
+			<p>{reconnect.username} @ {reconnect.host}</p>
+			<p role="status">{reconnect.countdown === null ? 'Connecting…' : `Retrying in ${reconnect.countdown} seconds…`}</p>
+			<footer class="form-actions"><button class="btn preset-filled" type="button" onclick={oncancelreconnect}>Cancel</button></footer>
+		{:else}
+			<header>
+				<h1 class="text-base font-semibold text-primary-600-400">Connect to a lighting device</h1>
+			</header>
+			<hr class="border-primary-600-400">
+			<form class="space-y-6" onsubmit={handleSubmit} novalidate>
+				<div class="space-y-2">
+					<label class="label"
+						><span class="label-text">Device host</span>
+						<input class="input" bind:value={host} placeholder="audiolight.local:80" disabled={busy} aria-invalid={!!errors.host}>
+						{#if errors.host}
+							<small class="text-error-600-400">{errors.host}</small>
+						{/if}</label
+					>
+					<label class="label"
+						><span class="label-text">User name</span>
+						<input class="input" bind:value={username} autocomplete="username" disabled={busy} aria-invalid={!!errors.username}>
+						{#if errors.username}
+							<small class="text-error-600-400">{errors.username}</small>
+						{/if}</label
+					>
+					<label class="label"
+						><span class="label-text">Private key</span>
+						<div class="relative">
+							<input
+								class="input !pr-12"
+								type={showPrivateKey ? 'text' : 'password'}
+								bind:value={privateKey}
+								placeholder="Base64-encoded 32-byte key"
+								autocomplete="off"
+								disabled={busy}
+								aria-invalid={!!errors.privateKey}
+							>
+							<button
+								class="btn-icon absolute inset-y-0 right-0 my-auto mr-1"
+								type="button"
+								aria-label={showPrivateKey ? 'Hide private key' : 'Show private key'}
+								disabled={busy}
+								onclick={() => (showPrivateKey = !showPrivateKey)}
+							>
+								{#if showPrivateKey}
+									<EyeOffIcon />
+								{:else}
+									<EyeIcon />
+								{/if}
+							</button>
+						</div>
+						{#if errors.privateKey}
+							<small class="text-error-600-400">{errors.privateKey}</small>
+						{/if}</label
+					>
+				</div>
+				<footer class="form-actions">
+					<div class="mr-auto">
+						<button class="btn preset-filled-surface-500" type="button" onclick={openTrustedDevices}>
+							<FingerprintIcon />
+							Trusted devices
 						</button>
 					</div>
-					{#if errors.privateKey}
-						<small class="text-error-600-400">{errors.privateKey}</small>
-					{/if}</label
-				>
-			</div>
-			<footer class="form-actions">
-				<div class="mr-auto">
-					<button class="btn preset-filled-surface-500" type="button" onclick={openTrustedDevices}>
-						<FingerprintIcon />
-						Trusted devices
-					</button>
-				</div>
-				<button class="btn preset-filled" type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
-			</footer>
-		</form>
+					<button class="btn preset-filled" type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+				</footer>
+			</form>
+		{/if}
 	</section>
 </main>

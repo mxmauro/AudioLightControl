@@ -64,7 +64,7 @@ static VOID WaitForConnectingStatusDisplay(_In_ HANDLE hExitEvent, _In_ ULONGLON
 
 CAudioLightNodeDevice::CAudioLightNodeDevice() noexcept
 {
-    m_sIot.cClient.OnClose([this](_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason)
+    m_sIot.cClient.Client().OnClose([this](_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason)
     {
         OnIotClose(nCode, szReasonA, hrInternalReason);
     });
@@ -204,22 +204,20 @@ BOOL CAudioLightNodeDevice::IsConnected() const noexcept
 {
     CAutoRundownProtection cAutoRundownProt(&m_lRundownProt);
 
-    return (cAutoRundownProt.IsAcquired() && m_sIot.cClient.GetLinkState() == CIotCommClient::LinkStateConnected &&
+    return (cAutoRundownProt.IsAcquired() && m_sIot.cClient.Client().GetLinkState() == CIotCommClient::LinkStateConnected &&
             _InterlockedOr(&m_iConnected, 0) != 0) ? TRUE : FALSE;
 }
 
-HRESULT CAudioLightNodeDevice::SendCommand(_In_ BYTE byLightingSlot, _In_ USHORT nCmd,
-                                           _In_reads_bytes_(nPayloadLen) LPCVOID lpPayload, _In_ SIZE_T nPayloadLen,
-                                           _In_ BOOL bReliable) noexcept
+HRESULT CAudioLightNodeDevice::SendSetColor(_In_ BYTE byLightingSlot,
+                                            _In_ const CAudioLightNodeClient::SetColorCommand_t &sColor) noexcept
 {
     CAutoRundownProtection cAutoRundownProt(&m_lRundownProt);
-    std::vector<BYTE> vecPayload;
 
     if (!cAutoRundownProt.IsAcquired())
     {
         return HRESULT_FROM_WIN32(ERROR_OPERATION_ABORTED);
     }
-    if (byLightingSlot >= m_sIot.byLightingCount || (!lpPayload) || nPayloadLen == 0)
+    if (byLightingSlot >= m_sIot.byLightingCount)
     {
         return E_INVALIDARG;
     }
@@ -227,18 +225,27 @@ HRESULT CAudioLightNodeDevice::SendCommand(_In_ BYTE byLightingSlot, _In_ USHORT
     {
         return HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_AVAILABLE);
     }
-    try
+    return m_sIot.cClient.SetColorCommand(byLightingSlot, sColor, FALSE);
+}
+
+HRESULT CAudioLightNodeDevice::SendSetAndFadeToColor(_In_ BYTE byLightingSlot,
+                                                     _In_ const CAudioLightNodeClient::SetAndFadeToColorCommand_t &sColor) noexcept
+{
+    CAutoRundownProtection cAutoRundownProt(&m_lRundownProt);
+
+    if (!cAutoRundownProt.IsAcquired())
     {
-        vecPayload.resize(nPayloadLen + 1);
+        return HRESULT_FROM_WIN32(ERROR_OPERATION_ABORTED);
     }
-    catch (const std::bad_alloc &)
+    if (byLightingSlot >= m_sIot.byLightingCount)
     {
-        return E_OUTOFMEMORY;
+        return E_INVALIDARG;
     }
-    vecPayload[0] = byLightingSlot;
-    memcpy(vecPayload.data() + 1, lpPayload, nPayloadLen);
-    return (bReliable != FALSE) ? m_sIot.cClient.SendCommand(nCmd, vecPayload.data(), vecPayload.size())
-                                : m_sIot.cClient.SendUdpCommand(nCmd, vecPayload.data(), vecPayload.size());
+    if (IsConnected() == FALSE)
+    {
+        return HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_AVAILABLE);
+    }
+    return m_sIot.cClient.SetAndFadeToColorCommand(byLightingSlot, sColor, FALSE);
 }
 
 HRESULT CAudioLightNodeDevice::SendRawDmxChannelData(_In_ BYTE byLightingSlot, _In_ USHORT nStartChannel,
@@ -256,7 +263,7 @@ HRESULT CAudioLightNodeDevice::SendRawWs281xRgbData(_In_ BYTE byLightingSlot, _I
         HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_AVAILABLE);
 }
 
-HRESULT CAudioLightNodeDevice::ValidateLightingConfiguration(_In_ const CIotCommClient::LightingConfig_t &sConfig,
+HRESULT CAudioLightNodeDevice::ValidateLightingConfiguration(_In_ const CAudioLightNodeClient::LightingConfig_t &sConfig,
                                                              _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                              _In_ SIZE_T nReasonLen) noexcept
 {
@@ -308,7 +315,7 @@ VOID CAudioLightNodeDevice::IotThreadProc() noexcept
     hEvents[1] = m_sIot.cClientClosedEvent.GetEvent();
     while (::WaitForSingleObject(hEvents[0], dwLoopTimeoutMs) == WAIT_TIMEOUT)
     {
-        CIotCommClient::CLightingConfigCommandResult cLightingConfig;
+        CAudioLightNodeClient::CLightingConfigCommandResult cLightingConfig;
         CIotCommClient::CCommandResult cResult;
         WCHAR szReasonW[128]{};
         ULONGLONG ullConnectionAttemptStartedMs;
@@ -338,12 +345,12 @@ VOID CAudioLightNodeDevice::IotThreadProc() noexcept
         }
         if (SUCCEEDED(hRes))
         {
-            cResult = m_sIot.cClient.OpenUdpChannel();
+            cResult = m_sIot.cClient.Client().OpenUdpChannel();
             hRes = cResult.HResult();
         }
         if (FAILED(hRes))
         {
-            m_sIot.cClient.Close(WINHTTP_WEB_SOCKET_ENDPOINT_TERMINATED_CLOSE_STATUS);
+            m_sIot.cClient.Client().Close(WINHTTP_WEB_SOCKET_ENDPOINT_TERMINATED_CLOSE_STATUS);
             WaitForConnectingStatusDisplay(hEvents[0], ullConnectionAttemptStartedMs);
             NotifyConnectionState(FALSE, hRes);
             dwLoopTimeoutMs = 10000;
@@ -360,12 +367,12 @@ VOID CAudioLightNodeDevice::IotThreadProc() noexcept
             break;
         }
 
-        m_sIot.cClient.ForceClose();
+        m_sIot.cClient.Client().ForceClose();
         dwLoopTimeoutMs = 2000;
     }
 
     RundownProt_WaitForRelease(&m_lRundownProt);
-    m_sIot.cClient.ForceClose();
+    m_sIot.cClient.Client().ForceClose();
 }
 
 VOID CAudioLightNodeDevice::OnIotClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason) noexcept

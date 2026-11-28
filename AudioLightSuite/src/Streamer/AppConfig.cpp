@@ -2,7 +2,7 @@
 #include "CommandLine.h"
 #include "Effects\LightingEffects.h"
 #include "Crypto\Base64.h"
-#include "IotComm\IotCommClient.h"
+#include "IotComm\AudioLightNodeClient.h"
 #pragma warning(disable : 26819)
 #include "ThirdParty\nlohmann_json\json.hpp"
 #pragma warning(default : 26819)
@@ -799,71 +799,71 @@ static USHORT ParseDmxFixtureChannel(_In_ const std::string &strChannel)
 
     if (strToken == "dimmer" || strToken == "dimmer.coarse")
     {
-        return CIotCommClient::DmxFixtureChannelMappingDimmer;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingDimmer;
     }
     if (strToken == "dimmer.fine")
     {
-        return CIotCommClient::DmxFixtureChannelMappingDimmerFine;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine;
     }
     if (strToken == "color.red")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorRed;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorRed;
     }
     if (strToken == "color.red16")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorRed16;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16;
     }
     if (strToken == "color.green")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorGreen;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen;
     }
     if (strToken == "color.green16")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorGreen16;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16;
     }
     if (strToken == "color.blue")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorBlue;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue;
     }
     if (strToken == "color.blue16")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorBlue16;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16;
     }
     if (strToken == "color.white")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorWhite;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite;
     }
     if (strToken == "color.white16")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorWhite16;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16;
     }
     if (strToken == "color.uv")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorUV;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorUV;
     }
     if (strToken == "color.uv16")
     {
-        return CIotCommClient::DmxFixtureChannelMappingColorUV16;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16;
     }
     if (strToken == "pan" || strToken == "pan.coarse")
     {
-        return CIotCommClient::DmxFixtureChannelMappingPan;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingPan;
     }
     if (strToken == "pan.fine")
     {
-        return CIotCommClient::DmxFixtureChannelMappingPanFine;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingPanFine;
     }
     if (strToken == "tilt" || strToken == "tilt.coarse")
     {
-        return CIotCommClient::DmxFixtureChannelMappingTilt;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingTilt;
     }
     if (strToken == "tilt.fine")
     {
-        return CIotCommClient::DmxFixtureChannelMappingTiltFine;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine;
     }
     if (strToken == "strobe")
     {
-        return CIotCommClient::DmxFixtureChannelMappingStrobe;
+        return CAudioLightNodeClient::DmxFixtureChannelMappingStrobe;
     }
 
     if (strToken.length() == 2)

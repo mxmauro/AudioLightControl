@@ -42,7 +42,7 @@ public:
         return DEVICE_FRAME_HEIGHT;
     }
 
-    HRESULT ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+    HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                _In_ SIZE_T nReasonLen) noexcept final;
     VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept final;
@@ -53,27 +53,6 @@ public:
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
 
 private:
-    static constexpr USHORT CMD_SET_COLOR = 1;
-    static constexpr USHORT CMD_SET_AND_FADE_TO_COLOR = 3;
-
-#pragma pack(1)
-    typedef struct SetColorCommand_s {
-        USHORT uRed;
-        USHORT uGreen;
-        USHORT uBlue;
-    } SetColorCommand_t;
-
-    typedef struct SetAndFadeToColorCommand_s {
-        USHORT uRedStart;
-        USHORT uGreenStart;
-        USHORT uBlueStart;
-        USHORT uRedEnd;
-        USHORT uGreenEnd;
-        USHORT uBlueEnd;
-        USHORT uFadeMs;
-    } SetAndFadeToColorCommand_t;
-#pragma pack()
-
     BOOL GetAutomaticRGB(_Out_ BYTE &uRed, _Out_ BYTE &uGreen, _Out_ BYTE &uBlue) const noexcept;
     VOID GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE lpuRed, _Out_ LPBYTE lpuGreen, _Out_ LPBYTE lpuBlue) noexcept;
     VOID SendSetColorCommand(_In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue) noexcept;

@@ -11,10 +11,265 @@
 
 // -----------------------------------------------------------------------------
 
+class CLightingEffect : public IAudioEffectOutput
+{
+public:
+    // Effect IDs follow the configuration name table used during initialization.
+    typedef enum Effect_e {
+        EffectSpectrumColor,
+        EffectTrebleStrobe,
+        EffectBandSpectrum,
+        EffectFrequencyDominance,
+        EffectMusicalTension,
+        EffectBeatStepColorSequencer,
+        EffectRhythmGate,
+        EffectBreathingLight,
+        EffectPaletteCrossfade,
+        EffectLightningStorm,
+        EffectDoublePulse,
+        EffectNeonGlitch,
+        EffectElasticProgressBar,
+        EffectBassPulseCenterRipple,
+        EffectCometChase,
+        EffectFrequencyColorFlow,
+        EffectBeatSparks,
+        EffectTravelingWave,
+        EffectBeatTriggeredColorSweep,
+        EffectMovingDarkGaps,
+        EffectRotatingRainbow,
+        EffectBouncingLight,
+        EffectAlternatingColorSegments,
+        EffectScanner,
+        EffectOceanWaves,
+        EffectTwinklingStars,
+        EffectFireFlameFlicker,
+        EffectBreathingGradient,
+        EffectColorWipe,
+        EffectAuroraFlow,
+        EffectParticleCollision,
+    } Effect;
+
+    // Numeric values are cached separately when their defaults or bounds differ.
+    typedef enum NumberValue_e {
+        NumberSpeed,
+        NumberBrightnessFloor,
+        NumberBrightnessCeiling,
+        NumberTensionRiseMs,
+        NumberTensionFallMs,
+        NumberBrightnessCeiling2,
+        NumberBaseBrightness,
+        NumberTempoFallbackBpm,
+        NumberStepsPerBeat,
+        NumberOnBrightness,
+        NumberOffBrightness,
+        NumberInhaleMs,
+        NumberExhaleMs,
+        NumberMinBrightness,
+        NumberMaxBrightness,
+        NumberHueSpeedCyclesPerSecond,
+        NumberTransitionMs,
+        NumberRainbowCycles,
+        NumberBrightness,
+        NumberDensity,
+        NumberEventRate,
+        NumberFlashBrightness,
+        NumberAmbientBrightness,
+        NumberEventRate2,
+        NumberFlowSpeed,
+        NumberMinFill,
+        NumberMaxFill,
+        NumberBackgroundBrightness,
+        NumberHeadWidth,
+        NumberSpeed2,
+        NumberTailLength,
+        NumberGapSpacing,
+        NumberGapWidthPixels,
+        NumberGapBrightness,
+        NumberCount
+    } NumberValue;
+
+    // Parameter indexes follow the name table used to parse each effect instance.
+    typedef enum Parameter_e {
+        ParamSpeed,
+        ParamBrightnessFloor,
+        ParamBrightnessCeiling,
+        ParamBandPalette,
+        ParamTensionRiseMs,
+        ParamTensionFallMs,
+        ParamBaseColor,
+        ParamAccentColor,
+        ParamPalette,
+        ParamBaseBrightness,
+        ParamTempoFallbackBpm,
+        ParamStepsPerBeat,
+        ParamColor,
+        ParamOnBrightness,
+        ParamOffBrightness,
+        ParamPeriodMs,
+        ParamPeriodSeconds,
+        ParamInhaleMs,
+        ParamExhaleMs,
+        ParamMinBrightness,
+        ParamMaxBrightness,
+        ParamHueSpeedCyclesPerSecond,
+        ParamTransitionMs,
+        ParamRainbowCycles,
+        ParamBrightness,
+        ParamDensity,
+        ParamStarColors,
+        ParamEventRate,
+        ParamFlashBrightness,
+        ParamAmbientBrightness,
+        ParamFirePalette,
+        ParamFlashColor,
+        ParamAmbientColor,
+        ParamPulseColor,
+        ParamFlowSpeed,
+        ParamMinFill,
+        ParamMaxFill,
+        ParamBackgroundBrightness,
+        ParamHeadWidth,
+        ParamTailLength,
+        ParamGapSpacing,
+        ParamGapWidthPixels,
+        ParamGapBrightness,
+        ParamNeonPalette,
+        ParamCount
+    } Parameter;
+
+    typedef struct CachedColor_s {
+        CBaseAudioProcessor::RGB sColor{};
+        BOOL bString{ FALSE };
+        BOOL bValid{ FALSE };
+    } CachedColor;
+
+    typedef struct CachedParameter_s {
+        float fNumber{ 0.0f };
+        BOOL bNumber{ FALSE };
+        BOOL bPresent{ FALSE };
+        CachedColor sColor;
+        std::vector<CachedColor> vecPalette;
+    } CachedParameter;
+
+public:
+    VOID CacheParameters(_In_ const nlohmann::json &jParameters);
+    VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept override;
+
+    BOOL HasRGBStripColors() const noexcept override
+    {
+        return !lpSharedProcessor || lpSharedProcessor->HasRGBColor() || lpSharedProcessor->HasRGBStripColors();
+    }
+
+    VOID GetRGBStripColors(_Out_writes_(nColorCount) LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept override
+    {
+        if (lpsColors && nColorCount == vecColors.size())
+        {
+            memcpy(lpsColors, vecColors.data(), nColorCount * sizeof(*lpsColors));
+        }
+    }
+
+    BOOL HasWhiteColor() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasWhiteColor();
+    }
+
+    USHORT GetWhiteColor() const noexcept override
+    {
+        return lpSharedProcessor ? lpSharedProcessor->GetWhiteColor() : 0;
+    }
+
+    BOOL HasUVColor() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasUVColor();
+    }
+
+    USHORT GetUVColor() const noexcept override
+    {
+        return lpSharedProcessor ? lpSharedProcessor->GetUVColor() : 0;
+    }
+
+    BOOL HasDimmer() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasDimmer();
+    }
+
+    USHORT GetDimmer() const noexcept override
+    {
+        return lpSharedProcessor ? lpSharedProcessor->GetDimmer() : 0;
+    }
+
+    BOOL HasPan() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasPan();
+    }
+
+    SHORT GetPan() const noexcept override
+    {
+        return lpSharedProcessor ? lpSharedProcessor->GetPan() : 0;
+    }
+
+    BOOL HasTilt() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasTilt();
+    }
+
+    SHORT GetTilt() const noexcept override
+    {
+        return lpSharedProcessor ? lpSharedProcessor->GetTilt() : 0;
+    }
+
+    BOOL HasStrobe() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->HasStrobe();
+    }
+
+    BOOL GetStrobe() const noexcept override
+    {
+        return lpSharedProcessor && lpSharedProcessor->GetStrobe();
+    }
+
+    float GetNumber(_In_ Parameter eParameter, _In_ float fDefault, _In_ float fMinimum, _In_ float fMaximum) const noexcept;
+    CBaseAudioProcessor::RGB ParseColor(_In_ Parameter eParameter, _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept;
+    CBaseAudioProcessor::RGB GetPaletteColor(_In_ Parameter eParameter, _In_ float fPosition,
+                                            _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept;
+
+public:
+    std::string strId;
+    Effect eType{ EffectSpectrumColor };
+    BOOL bAudioDriven{ FALSE };
+
+    CachedParameter aParameters[ParamCount];
+
+    float aNumberValues[NumberCount]{};
+    IAudioEffectOutput *lpSharedProcessor{ nullptr };
+    std::vector<RGB> vecColors;
+    float fElapsedSec{ 0.0f };
+    float fStateA{ 0.0f };
+    float fStateB{ 0.0f };
+    float fStateC{ 0.0f };
+    BOOL bPreviousOnset{ FALSE };
+    UINT32 ulRandom{ 1 };
+};
+
+// -----------------------------------------------------------------------------
+
 class CLightingEffectDirector
 {
 public:
     static constexpr SIZE_T UNIFORM_VIRTUAL_STRIP_LENGTH = 100;
+
+    typedef struct Output_s {
+        CBaseAudioProcessor::RGB sColor{};
+        USHORT uWhite{ 0 };
+        USHORT uUV{ 0 };
+        USHORT uDimmer{ USHRT_MAX };
+        SHORT sPan{ 0 };
+        SHORT sTilt{ 0 };
+        BOOL bStrobe{ FALSE };
+        BOOL bHasColor{ FALSE };
+        BOOL bHasWhite{ FALSE };
+        BOOL bHasUV{ FALSE };
+    } Output;
 
     CLightingEffectDirector() noexcept = default;
     CLightingEffectDirector(_In_ const CLightingEffectDirector &) = delete;
@@ -31,6 +286,10 @@ public:
     BOOL GetUniformColor(_Out_ CBaseAudioProcessor::RGB &sColor) const noexcept;
     BOOL GetStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept;
     LPCSTR GetActiveEffectName() const noexcept;
+    const Output &GetOutput() const noexcept
+    {
+        return m_sOutput;
+    }
 
     static BOOL IsKnownEffectId(_In_ const std::string &strId) noexcept;
     static const LPCSTR *GetKnownEffectIds(_Out_ SIZE_T &nEffectCount) noexcept;
@@ -38,32 +297,16 @@ public:
                                             _Out_ std::string &strReason) noexcept;
 
 private:
-    typedef struct EffectInstance_s {
-        std::string strId;
-        nlohmann::json jParameters;
-        float fElapsedSec{ 0.0f };
-        float fStateA{ 0.0f };
-        float fStateB{ 0.0f };
-        float fStateC{ 0.0f };
-        BOOL bPreviousOnset{ FALSE };
-        UINT32 ulRandom{ 1 };
-    } EffectInstance;
-
     typedef struct StackInstance_s {
-        std::vector<EffectInstance> vecEffects;
+        std::vector<CLightingEffect> vecEffects;
     } StackInstance;
 
 private:
-    static UINT32 NextRandom(_Inout_ UINT32 &ulState) noexcept;
-    static float ClampUnit(_In_ float fValue) noexcept;
-    static CBaseAudioProcessor::RGB MakeRgb(_In_ float fRed, _In_ float fGreen, _In_ float fBlue) noexcept;
-
     HRESULT CreateStack(_In_ const CConfig::EffectStack &vecReferences, _Out_ StackInstance &sStack) noexcept;
     VOID AdvanceStack(_Inout_ StackInstance &sStack, _In_ float fDeltaSec) noexcept;
-    BOOL RenderStack(_Inout_ StackInstance &sStack, _In_ const CAudioAnalyzer::Frame_t &sFrame,
-                     _Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) noexcept;
-    BOOL RenderEffect(_Inout_ EffectInstance &sEffect, _In_ const CAudioAnalyzer::Frame_t &sFrame,
-                      _Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) noexcept;
+    VOID RenderStack(_Inout_ StackInstance &sStack, _In_ const CAudioAnalyzer::Frame_t &sFrame,
+                     _Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount,
+                     _Out_ Output &sOutput) noexcept;
     VOID BeginTransition(_In_ ULONGLONG ullNow) noexcept;
     VOID SelectNextStack() noexcept;
     VOID UpdateUniformColor() noexcept;
@@ -73,6 +316,7 @@ private:
     std::vector<StackInstance> m_vecStacks;
     std::vector<CBaseAudioProcessor::RGB> m_vecCurrentColors;
     std::vector<CBaseAudioProcessor::RGB> m_vecNextColors;
+    Output m_sOutput{};
     CBaseAudioProcessor::RGB m_sUniformColor{};
     SIZE_T m_nStripLength{ 0 };
     SIZE_T m_nCurrentStack{ 0 };

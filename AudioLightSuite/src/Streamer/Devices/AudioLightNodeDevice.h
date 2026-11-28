@@ -1,6 +1,6 @@
 #pragma once
 
-#include "IotComm\IotCommClient.h"
+#include "IotComm\AudioLightNodeClient.h"
 #include "Utils\Mutex.h"
 #include "Utils\Threads.h"
 #include "Utils\WindowsEvent.h"
@@ -15,7 +15,7 @@ class IAudioLightNodeLighting
 public:
     virtual ~IAudioLightNodeLighting() noexcept = default;
 
-    virtual HRESULT ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+    virtual HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                       _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                       _In_ SIZE_T nReasonLen) noexcept = 0;
     virtual VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept = 0;
@@ -63,8 +63,9 @@ public:
     VOID Deinit() noexcept;
 
     BOOL IsConnected() const noexcept;
-    HRESULT SendCommand(_In_ BYTE byLightingSlot, _In_ USHORT nCmd, _In_reads_bytes_(nPayloadLen) LPCVOID lpPayload,
-                        _In_ SIZE_T nPayloadLen, _In_ BOOL bReliable) noexcept;
+    HRESULT SendSetColor(_In_ BYTE byLightingSlot, _In_ const CAudioLightNodeClient::SetColorCommand_t &sColor) noexcept;
+    HRESULT SendSetAndFadeToColor(_In_ BYTE byLightingSlot,
+                                  _In_ const CAudioLightNodeClient::SetAndFadeToColorCommand_t &sColor) noexcept;
     HRESULT SendRawDmxChannelData(_In_ BYTE byLightingSlot, _In_ USHORT nStartChannel,
                                   _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen) noexcept;
     HRESULT SendRawWs281xRgbData(_In_ BYTE byLightingSlot, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
@@ -80,7 +81,7 @@ private:
     VOID Unsubscribe(_In_ SIZE_T nSubscriptionId) noexcept;
     VOID IotThreadProc() noexcept;
     VOID NotifyConnectionState(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept;
-    HRESULT ValidateLightingConfiguration(_In_ const CIotCommClient::LightingConfig_t &sConfig,
+    HRESULT ValidateLightingConfiguration(_In_ const CAudioLightNodeClient::LightingConfig_t &sConfig,
                                           _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                           _In_ SIZE_T nReasonLen) noexcept;
     VOID OnIotClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason) noexcept;
@@ -94,7 +95,7 @@ private:
 
     struct {
         CThread cThread;
-        CIotCommClient cClient;
+        CAudioLightNodeClient cClient;
         CWindowsEvent cClientClosedEvent;
         LPWSTR szHostNameW{ nullptr };
         LPSTR szUserNameA{ nullptr };

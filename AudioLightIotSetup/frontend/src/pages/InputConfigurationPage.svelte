@@ -2,7 +2,8 @@
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
 import type { AudioLightClient, InputConfig, LightingConfig } from '../lib/audiolight/client';
-import { GPIO_MAX, GPIO_MIN, getInputConfigurationValidationErrors } from '../lib/device-config';
+import { GPIO_MIN, getInputConfigurationValidationErrors } from '../lib/device-config';
+import type { DeviceInfo } from '../lib/session';
 import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
 
 const INPUT_FIELDS: readonly [keyof InputConfig, string][] = [
@@ -17,6 +18,7 @@ let {
 	client,
 	inputConfiguration,
 	lightingConfiguration,
+	gpio,
 	onconfigurationchange,
 	onrefresh,
 	onnotice,
@@ -25,6 +27,7 @@ let {
 	client: AudioLightClient;
 	inputConfiguration: InputConfig;
 	lightingConfiguration: LightingConfig;
+	gpio: DeviceInfo['gpio'];
 	onconfigurationchange: (configuration: InputConfig) => void;
 	onrefresh: () => Promise<void>;
 	onnotice: (notice: Notice) => void;
@@ -49,7 +52,7 @@ $effect(() => {
 
 const updateGpio = (field: keyof InputConfig, value: number): void => {
 	errors = {};
-	draft = { ...draft, [field]: Math.min(value, GPIO_MAX) };
+	draft = { ...draft, [field]: Math.min(value, gpio.count - 1) };
 };
 
 const setConnected = (field: keyof InputConfig, connected: boolean): void => {
@@ -58,7 +61,7 @@ const setConnected = (field: keyof InputConfig, connected: boolean): void => {
 };
 
 const save = async (): Promise<void> => {
-	errors = getInputConfigurationValidationErrors(draft, lightingConfiguration);
+	errors = getInputConfigurationValidationErrors(draft, lightingConfiguration, gpio);
 	if (Object.keys(errors).length > 0) {
 		return;
 	}
@@ -166,7 +169,7 @@ $effect(() => {
 						class="input"
 						type="number"
 						min={GPIO_MIN}
-						max={GPIO_MAX}
+						max={gpio.count - 1}
 						value={draft[field[0]] ?? ''}
 						disabled={busy || draft[field[0]] === undefined}
 						aria-invalid={!!errors[field[0]]}

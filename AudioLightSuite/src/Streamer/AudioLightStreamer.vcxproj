@@ -136,6 +136,7 @@
     <ClCompile Include="..\Common\Http\HttpClient.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\Common\IotComm\AudioLightNodeClient.cpp" />
     <ClCompile Include="..\Common\IotComm\IotCommClient.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -159,6 +160,7 @@
     <ClInclude Include="AppConfig.h" />
     <ClInclude Include="CommandLine.h" />
     <ClInclude Include="Devices\AudioLightNodeDevice.h" />
+    <ClInclude Include="Effects\AudioEffectOutput.h" />
     <ClInclude Include="Effects\LightingEffects.h" />
     <ClInclude Include="Lighting\BaseLighting.h" />
     <ClInclude Include="Lighting\DmxLighting.h" />
@@ -194,6 +196,7 @@
     <ClInclude Include="..\Common\Http\HttpClient.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\IotComm\AudioLightNodeClient.h" />
     <ClInclude Include="..\Common\IotComm\IotCommClient.h" />
   </ItemGroup>
   <ItemGroup>

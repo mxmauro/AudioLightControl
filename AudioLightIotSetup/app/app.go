@@ -52,6 +52,7 @@ func Run(assets embed.FS) error {
 	}
 
 	app := application.New(appOpts)
+	app.HandleStream("memory-protection", handleMemoryProtection)
 
 	// Create main window
 	wndOpts := application.WebviewWindowOptions{

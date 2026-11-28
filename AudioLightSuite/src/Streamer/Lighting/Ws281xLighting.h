@@ -47,7 +47,7 @@ public:
         return DEVICE_FRAME_HEIGHT;
     }
 
-    HRESULT ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+    HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                _In_ SIZE_T nReasonLen) noexcept final;
     VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept final;
@@ -61,21 +61,12 @@ private:
         UV
     } OutputMode;
 
-#pragma pack(1)
-    typedef struct SetColorCommand_s {
-        USHORT uRed;
-        USHORT uGreen;
-        USHORT uBlue;
-    } SetColorCommand_t;
-#pragma pack()
-
+private:
     BOOL GetColor(_Out_ CBaseAudioProcessor::RGB &sColor) noexcept;
     VOID SendUniformColor(_In_ const CBaseAudioProcessor::RGB &sColor) noexcept;
     VOID RenderStripPreview() noexcept;
 
 private:
-    static constexpr USHORT CMD_SET_COLOR = 1;
-
     CAudioLightNodeDevice *m_lpNodeDevice{ nullptr };
     BYTE m_byLightingSlot{ 0 };
     CNodeLightingSubscription m_cNodeSubscription;

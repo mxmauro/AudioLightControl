@@ -193,7 +193,6 @@ VOID CRgb5050Lighting::OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ H
     SetDeviceStatus(L"Connected", 92);
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
     BOOL bFixedIsActive;
-    SetAndFadeToColorCommand_t sCmd;
 
     {
         CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
@@ -208,23 +207,14 @@ VOID CRgb5050Lighting::OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ H
         return;
     }
 
-    sCmd.uRedStart = MathHelpers::be16((USHORT)uCurrentRed | ((USHORT)uCurrentRed << 8));
-    sCmd.uGreenStart = MathHelpers::be16((USHORT)uCurrentGreen | ((USHORT)uCurrentGreen << 8));
-    sCmd.uBlueStart = MathHelpers::be16((USHORT)uCurrentBlue | ((USHORT)uCurrentBlue << 8));
-    sCmd.uRedEnd = sCmd.uGreenEnd = sCmd.uBlueEnd = MathHelpers::be16(0);
-    sCmd.uFadeMs = MathHelpers::be16(100);
-
-    if (m_lpNodeDevice)
-    {
-        m_lpNodeDevice->SendCommand(m_byLightingSlot, CMD_SET_AND_FADE_TO_COLOR, &sCmd, sizeof(sCmd), FALSE);
-    }
+    SendSetAndFadeToColorCommand(uCurrentRed, uCurrentGreen, uCurrentBlue, 100);
 }
 
-HRESULT CRgb5050Lighting::ValidateNodeLightingConfiguration(_In_ const CIotCommClient::LightingOutput_t &sLighting,
+HRESULT CRgb5050Lighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                             _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
                                                             _In_ SIZE_T nReasonLen) noexcept
 {
-    if (sLighting.eType != CIotCommClient::LightingTypeRgb5050)
+    if (sLighting.eType != CAudioLightNodeClient::LightingTypeRgb5050)
     {
         wcsncpy_s(szReasonW, nReasonLen, L"Configured as RGB5050 but device output type differs", _TRUNCATE);
         return E_INVALIDARG;
@@ -278,30 +268,30 @@ VOID CRgb5050Lighting::GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE l
 
 VOID CRgb5050Lighting::SendSetColorCommand(_In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue) noexcept
 {
-    SetColorCommand_t sCmd;
+    CAudioLightNodeClient::SetColorCommand_t sCmd;
 
-    sCmd.uRed = MathHelpers::be16((USHORT)uRed | ((USHORT)uRed << 8));
-    sCmd.uGreen = MathHelpers::be16((USHORT)uGreen | ((USHORT)uGreen << 8));
-    sCmd.uBlue = MathHelpers::be16((USHORT)uBlue | ((USHORT)uBlue << 8));
+    sCmd.uRed = (USHORT)uRed | ((USHORT)uRed << 8);
+    sCmd.uGreen = (USHORT)uGreen | ((USHORT)uGreen << 8);
+    sCmd.uBlue = (USHORT)uBlue | ((USHORT)uBlue << 8);
 
     if (m_lpNodeDevice)
     {
-        m_lpNodeDevice->SendCommand(m_byLightingSlot, CMD_SET_COLOR, &sCmd, sizeof(sCmd), FALSE);
+        m_lpNodeDevice->SendSetColor(m_byLightingSlot, sCmd);
     }
 }
 
 VOID CRgb5050Lighting::SendSetAndFadeToColorCommand(_In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue, _In_ USHORT uFadeMs) noexcept
 {
-    SetAndFadeToColorCommand_t sCmd;
+    CAudioLightNodeClient::SetAndFadeToColorCommand_t sCmd;
 
-    sCmd.uRedStart = MathHelpers::be16((USHORT)uRed | ((USHORT)uRed << 8));
-    sCmd.uGreenStart = MathHelpers::be16((USHORT)uGreen | ((USHORT)uGreen << 8));
-    sCmd.uBlueStart = MathHelpers::be16((USHORT)uBlue | ((USHORT)uBlue << 8));
-    sCmd.uRedEnd = sCmd.uGreenEnd = sCmd.uBlueEnd = MathHelpers::be16(0);
-    sCmd.uFadeMs = MathHelpers::be16(uFadeMs);
+    sCmd.uRedStart = (USHORT)uRed | ((USHORT)uRed << 8);
+    sCmd.uGreenStart = (USHORT)uGreen | ((USHORT)uGreen << 8);
+    sCmd.uBlueStart = (USHORT)uBlue | ((USHORT)uBlue << 8);
+    sCmd.uRedEnd = sCmd.uGreenEnd = sCmd.uBlueEnd = 0;
+    sCmd.uFadeMs = uFadeMs;
 
     if (m_lpNodeDevice)
     {
-        m_lpNodeDevice->SendCommand(m_byLightingSlot, CMD_SET_AND_FADE_TO_COLOR, &sCmd, sizeof(sCmd), FALSE);
+        m_lpNodeDevice->SendSetAndFadeToColor(m_byLightingSlot, sCmd);
     }
 }
