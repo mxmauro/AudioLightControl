@@ -41,17 +41,11 @@ INT CTUiWindow::GetHeight() const noexcept
     return GetDefaultHeight();
 }
 
-VOID CTUiWindow::OnPreDetachEvent() noexcept
-{
-}
+VOID CTUiWindow::OnPreDetachEvent() noexcept {}
 
-VOID CTUiWindow::OnMouseEvent(_In_ CTUiWindowManager::MouseEvent_t &sEvent) noexcept
-{
-}
+VOID CTUiWindow::OnMouseEvent(_In_ CTUiWindowManager::MouseEvent_t &sEvent) noexcept {}
 
-VOID CTUiWindow::OnReleaseCaptureEvent() noexcept
-{
-}
+VOID CTUiWindow::OnReleaseCaptureEvent() noexcept {}
 
 HRESULT CTUiWindow::ValidateAttachSize(_In_ INT iWidth, _In_ INT iHeight) const noexcept
 {

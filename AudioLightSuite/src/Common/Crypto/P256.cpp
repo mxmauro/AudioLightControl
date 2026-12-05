@@ -104,8 +104,8 @@ HRESULT CP256KeyPair::GenerateKeyPair(_Out_writes_bytes_(RAW_PUBLIC_KEY_BYTES) B
 
     // Export the key pair to get the public and private components together (Windows exports them together in a single blob)
     cbBlob = 0;
-    nNtStatus = ::BCryptExportKey(m_hKey, nullptr, BCRYPT_ECCPRIVATE_BLOB, reinterpret_cast<PUCHAR>(&sSK),
-                                  static_cast<ULONG>(sizeof(sSK)), &cbBlob, 0);
+    nNtStatus = ::BCryptExportKey(m_hKey, nullptr, BCRYPT_ECCPRIVATE_BLOB, reinterpret_cast<PUCHAR>(&sSK), static_cast<ULONG>(sizeof(sSK)),
+                                  &cbBlob, 0);
     if (nNtStatus < 0)
     {
         Reset();
@@ -167,8 +167,8 @@ HRESULT CECDHKeyPair::ComputeSharedSecret(_In_reads_bytes_(RAW_PUBLIC_KEY_BYTES)
 
     // Derive the shared secret in raw format (i.e., the X coordinate of the ECDH result)
     cbResult = 0;
-    nNtStatus = ::BCryptDeriveKey(hSecret, BCRYPT_KDF_RAW_SECRET, nullptr, reinterpret_cast<PUCHAR>(aSecret), SHARED_SECRET_SIZE,
-                                  &cbResult, 0);
+    nNtStatus =
+        ::BCryptDeriveKey(hSecret, BCRYPT_KDF_RAW_SECRET, nullptr, reinterpret_cast<PUCHAR>(aSecret), SHARED_SECRET_SIZE, &cbResult, 0);
     ::BCryptDestroySecret(hSecret);
     if (nNtStatus < 0)
     {

@@ -49,6 +49,7 @@ VOID CRgb5050Lighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexc
     {
         return;
     }
+    CMutex::CAutoLock lockCommand(m_cCommandMutex);
     {
         CRwMutex::CAutoExclusiveLock lock(m_cCurrentStateRwMutex);
 
@@ -90,8 +91,8 @@ VOID CRgb5050Lighting::TimerTick() noexcept
     iColorBarWidth = GetClientWidth();
     if (iColorBarWidth > 0)
     {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%d;%d;%dm%*ls\x1b[0m",
-                                         uCurrentRed, uCurrentGreen, uCurrentBlue, iColorBarWidth, L"");
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%d;%d;%dm%*ls\x1b[0m", uCurrentRed, uCurrentGreen,
+                                         uCurrentBlue, iColorBarWidth, L"");
     }
 }
 
@@ -101,71 +102,70 @@ HRESULT CRgb5050Lighting::OnManualColorAction(_In_ const ManualColorAction_t &sA
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
     BOOL bSendCommand = FALSE;
     ullNow = GetCurrentTimeMs();
+    CMutex::CAutoLock lockCommand(m_cCommandMutex);
 
     {
         CRwMutex::CAutoExclusiveLock lock(m_cCurrentStateRwMutex);
 
         switch (sAction.eType)
         {
-            case ManualColorActionType_t::SetFixedPaletteColor:
-                m_sCurrentState.bFixedIsActive = TRUE;
-                m_sCurrentState.uRed = sAction.uRed;
-                m_sCurrentState.uGreen = sAction.uGreen;
-                m_sCurrentState.uBlue = sAction.uBlue;
-                m_sCurrentState.uFixedBrightness = 255;
+        case ManualColorActionType_t::SetFixedPaletteColor:
+            m_sCurrentState.bFixedIsActive = TRUE;
+            m_sCurrentState.uRed = sAction.uRed;
+            m_sCurrentState.uGreen = sAction.uGreen;
+            m_sCurrentState.uBlue = sAction.uBlue;
+            m_sCurrentState.uFixedBrightness = 255;
+            m_sCurrentState.uFadeMs = 100;
+            m_sCurrentState.ullStartMs = ullNow;
+            bSendCommand = TRUE;
+            break;
+
+        case ManualColorActionType_t::IncreaseBrightness:
+            if (m_sCurrentState.bFixedIsActive == FALSE)
+            {
+                m_sCurrentState.uRed = 255;
+                m_sCurrentState.uGreen = 255;
+                m_sCurrentState.uBlue = 255;
                 m_sCurrentState.uFadeMs = 100;
-                m_sCurrentState.ullStartMs = ullNow;
-                bSendCommand = TRUE;
-                break;
+                m_sCurrentState.uFixedBrightness = 255;
 
-            case ManualColorActionType_t::IncreaseBrightness:
-                if (m_sCurrentState.bFixedIsActive == FALSE)
-                {
-                    m_sCurrentState.uRed = 255;
-                    m_sCurrentState.uGreen = 255;
-                    m_sCurrentState.uBlue = 255;
-                    m_sCurrentState.uFadeMs = 100;
-                    m_sCurrentState.uFixedBrightness = 255;
+                m_sCurrentState.bFixedIsActive = TRUE;
+            }
+            else
+            {
+                m_sCurrentState.uFadeMs = 0;
+                m_sCurrentState.uFixedBrightness = (m_sCurrentState.uFixedBrightness < 240) ? (m_sCurrentState.uFixedBrightness + 16) : 255;
+            }
+            m_sCurrentState.ullStartMs = ullNow;
+            bSendCommand = TRUE;
+            break;
 
-                    m_sCurrentState.bFixedIsActive = TRUE;
-                }
-                else
-                {
-                    m_sCurrentState.uFadeMs = 0;
-                    m_sCurrentState.uFixedBrightness =
-                        (m_sCurrentState.uFixedBrightness < 240) ? (m_sCurrentState.uFixedBrightness + 16) : 255;
-                }
-                m_sCurrentState.ullStartMs = ullNow;
-                bSendCommand = TRUE;
-                break;
+        case ManualColorActionType_t::DecreaseBrightness:
+            if (m_sCurrentState.bFixedIsActive == FALSE)
+            {
+                m_sCurrentState.uRed = 255;
+                m_sCurrentState.uGreen = 255;
+                m_sCurrentState.uBlue = 255;
+                m_sCurrentState.uFadeMs = 100;
+                m_sCurrentState.uFixedBrightness = 255;
 
-            case ManualColorActionType_t::DecreaseBrightness:
-                if (m_sCurrentState.bFixedIsActive == FALSE)
-                {
-                    m_sCurrentState.uRed = 255;
-                    m_sCurrentState.uGreen = 255;
-                    m_sCurrentState.uBlue = 255;
-                    m_sCurrentState.uFadeMs = 100;
-                    m_sCurrentState.uFixedBrightness = 255;
+                m_sCurrentState.bFixedIsActive = TRUE;
+            }
+            else
+            {
+                m_sCurrentState.uFadeMs = 0;
+                m_sCurrentState.uFixedBrightness = (m_sCurrentState.uFixedBrightness >= 16) ? (m_sCurrentState.uFixedBrightness - 16) : 0;
+            }
+            m_sCurrentState.ullStartMs = ullNow;
+            bSendCommand = TRUE;
+            break;
 
-                    m_sCurrentState.bFixedIsActive = TRUE;
-                }
-                else
-                {
-                    m_sCurrentState.uFadeMs = 0;
-                    m_sCurrentState.uFixedBrightness =
-                        (m_sCurrentState.uFixedBrightness >= 16) ? (m_sCurrentState.uFixedBrightness - 16) : 0;
-                }
-                m_sCurrentState.ullStartMs = ullNow;
-                bSendCommand = TRUE;
-                break;
+        case ManualColorActionType_t::ReturnToAutomaticMode:
+            m_sCurrentState.bFixedIsActive = FALSE;
+            break;
 
-            case ManualColorActionType_t::ReturnToAutomaticMode:
-                m_sCurrentState.bFixedIsActive = FALSE;
-                break;
-
-            default:
-                return E_INVALIDARG;
+        default:
+            return E_INVALIDARG;
         }
 
         if (bSendCommand != FALSE)
@@ -193,6 +193,7 @@ VOID CRgb5050Lighting::OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ H
     SetDeviceStatus(L"Connected", 92);
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
     BOOL bFixedIsActive;
+    CMutex::CAutoLock lockCommand(m_cCommandMutex);
 
     {
         CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
@@ -211,8 +212,7 @@ VOID CRgb5050Lighting::OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ H
 }
 
 HRESULT CRgb5050Lighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
-                                                            _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                                            _In_ SIZE_T nReasonLen) noexcept
+                                                            _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept
 {
     if (sLighting.eType != CAudioLightNodeClient::LightingTypeRgb5050)
     {
@@ -235,11 +235,9 @@ BOOL CRgb5050Lighting::GetAutomaticRGB(_Out_ BYTE &uRed, _Out_ BYTE &uGreen, _Ou
     uGreen = static_cast<BYTE>(sColor.uGreen >> 8);
     uBlue = static_cast<BYTE>(sColor.uBlue >> 8);
     return TRUE;
-
 }
 
-VOID CRgb5050Lighting::GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE lpuRed, _Out_ LPBYTE lpuGreen,
-                                            _Out_ LPBYTE lpuBlue) noexcept
+VOID CRgb5050Lighting::GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE lpuRed, _Out_ LPBYTE lpuGreen, _Out_ LPBYTE lpuBlue) noexcept
 {
     if (m_sCurrentState.bFixedIsActive == FALSE)
     {

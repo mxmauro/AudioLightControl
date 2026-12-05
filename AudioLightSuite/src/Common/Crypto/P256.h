@@ -18,6 +18,7 @@ protected:
     CP256KeyPair() = default;
     CP256KeyPair(_In_ const CP256KeyPair &) = delete;
     CP256KeyPair(_Inout_ CP256KeyPair &&) = delete;
+
 public:
     ~CP256KeyPair();
 

@@ -46,10 +46,68 @@ body {
 	@apply bg-surface-50-950 text-surface-950-50;
 }
 
+/* Shared panels and controls keep every screen visually consistent in both themes. */
+form.card,
+section.card,
+[role="dialog"].card {
+	border: 1px solid color-mix(in srgb, var(--color-surface-500) 30%, transparent);
+	border-radius: 1rem;
+	padding: clamp(1.25rem, 3vw, 1.75rem);
+	box-shadow: 0 16px 40px rgb(0 0 0 / 0.1);
+}
+
+form.card h1,
+section.card h1,
+[role="dialog"].card h2 {
+	@apply text-surface-950-50;
+	font-size: 1.25rem;
+	line-height: 1.5;
+	letter-spacing: -0.025em;
+}
+
+.btn {
+	border-radius: 0.55rem;
+	font-weight: 600;
+	transition:
+		background-color 150ms ease,
+		color 150ms ease,
+		filter 150ms ease,
+		box-shadow 150ms ease;
+}
+
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input[type="checkbox"]:focus-visible {
+	outline: 2px solid var(--color-primary-500);
+	outline-offset: 2px;
+}
+
+.btn:disabled {
+	cursor: not-allowed;
+}
+
+.btn.add-action,
+.btn.outline-action {
+	@apply gap-1 border border-primary-500 bg-transparent text-primary-600-400;
+	border-radius: 0.25rem;
+}
+
+.btn.add-action:not(:disabled):hover,
+.btn.outline-action:not(:disabled):hover {
+	@apply bg-primary-500/10;
+}
+
 input.input,
 select.select {
-	@apply w-full border-2 border-surface-400-600 bg-surface-50-950 px-3 py-1.5 text-sm/6 text-surface-950-50 shadow-sm;
+	@apply w-full border border-surface-400-600 bg-surface-50-950 px-3 py-2 text-sm/6 text-surface-950-50 shadow-sm;
 	@apply placeholder:text-surface-600-400;
+	border-radius: 0.55rem;
+}
+
+input.input:disabled,
+select.select:disabled {
+	@apply cursor-not-allowed opacity-60;
 }
 
 /* Keep custom input actions as the sole in-field controls across Wails webviews. */
@@ -84,6 +142,18 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 
 [data-scope="navigation"][data-part="trigger-anchor"][aria-current="page"] {
 	@apply preset-tonal;
+}
+
+[data-scope="navigation"][data-part="trigger-anchor"] {
+	border-radius: 0.6rem;
+	transition:
+		background-color 150ms ease,
+		color 150ms ease;
+}
+
+[data-scope="navigation"][data-part="trigger-anchor"] svg {
+	width: 1.15rem;
+	height: 1.15rem;
 }
 
 input.input:focus,

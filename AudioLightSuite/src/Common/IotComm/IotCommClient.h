@@ -14,10 +14,11 @@
 #include "..\Crypto\Sha256.h"
 #include "..\Http\HttpClient.h"
 #include "..\Utils\Mutex.h"
+#include "..\Utils\Exception2HR.h"
 #include "..\Utils\ReaderWriterLock.h"
 #include "..\Utils\WindowsEvent.h"
 
-#define WINHTTP_WEB_SOCKET_SESSION_NOT_FOUND_CUSTOM_CLOSE_STATUS            ((WINHTTP_WEB_SOCKET_CLOSE_STATUS)4001)
+#define WINHTTP_WEB_SOCKET_SESSION_NOT_FOUND_CUSTOM_CLOSE_STATUS ((WINHTTP_WEB_SOCKET_CLOSE_STATUS)4001)
 #define WINHTTP_WEB_SOCKET_CREDENTIALS_CHANGE_MANDATORY_CUSTOM_CLOSE_STATUS ((WINHTTP_WEB_SOCKET_CLOSE_STATUS)4002)
 
 // -----------------------------------------------------------------------------
@@ -51,11 +52,11 @@ public:
         WCHAR szFingerprintW[(CSha256::HASH_BYTES * 2) + 1]{};
     } DeviceFingerprintInfo_t;
 
-    typedef std::function<VOID(_In_ USHORT /*nCmd*/, _In_ const BYTE* /*lpData*/, _In_ SIZE_T /*nDataLen*/)> MessageReceivedCallback_t;
+    typedef std::function<VOID(_In_ USHORT /*nCmd*/, _In_ const BYTE * /*lpData*/, _In_ SIZE_T /*nDataLen*/)> MessageReceivedCallback_t;
     typedef std::function<VOID(_In_ USHORT /*nCode*/, _In_opt_z_ LPCSTR /*szReasonA*/, _In_ HRESULT /*hrInternalReason*/)> CloseCallback_t;
-    typedef std::function<HRESULT(CHttpClient &, LPCWSTR, HANDLE)> ConnectPreflightCallback_t;
-    typedef std::function<HRESULT(_In_ const DeviceFingerprintInfo_t & /*sInfo*/,
-                                  _In_ HANDLE /*hCancelEvent*/)> VerifyDeviceFingerprintCallback_t;
+    typedef std::function<HRESULT(_Inout_ CHttpClient &, _In_z_ LPCWSTR, _In_ HANDLE)> ConnectPreflightCallback_t;
+    typedef std::function<HRESULT(_In_ const DeviceFingerprintInfo_t & /*sInfo*/, _In_ HANDLE /*hCancelEvent*/)>
+        VerifyDeviceFingerprintCallback_t;
 
 public:
     class CBaseCommandResult
@@ -63,21 +64,23 @@ public:
     public:
         CBaseCommandResult() = default;
         explicit CBaseCommandResult(_In_ HRESULT _hrInternalError, _In_opt_ DWORD _dwCode = 0,
-                                    _In_opt_z_ LPCWSTR szMessageW = nullptr) noexcept :
-            m_hrInternalError(_hrInternalError), m_dwCode(_dwCode), m_strMessage()
+                                    _In_opt_z_ LPCWSTR szMessageW = nullptr) noexcept
+            : m_hrInternalError(_hrInternalError), m_dwCode(_dwCode), m_strMessage()
         {
-            try
+            if (szMessageW && *szMessageW)
             {
-                if (szMessageW && *szMessageW)
+                HRESULT hRes;
+
+                hRes = TranslateToHresult([&]()
                 {
                     m_strMessage = szMessageW;
+                });
+                if (FAILED(hRes))
+                {
+                    m_hrInternalError = hRes;
+                    m_dwCode = 0;
+                    m_strMessage.clear();
                 }
-            }
-            catch (const std::bad_alloc &)
-            {
-                m_hrInternalError = E_OUTOFMEMORY;
-                m_dwCode = 0;
-                m_strMessage.clear();
             }
         };
         CBaseCommandResult(_In_ const CBaseCommandResult &) = delete;
@@ -123,9 +126,8 @@ public:
     {
     public:
         CCommandResult() = default;
-        explicit CCommandResult(_In_ HRESULT _hrInternalError, _In_opt_ DWORD _dwCode = 0,
-                                _In_opt_z_ LPCWSTR szMessageW = nullptr) noexcept : CBaseCommandResult(_hrInternalError, _dwCode,
-                                                                                                       szMessageW)
+        explicit CCommandResult(_In_ HRESULT _hrInternalError, _In_opt_ DWORD _dwCode = 0, _In_opt_z_ LPCWSTR szMessageW = nullptr) noexcept
+            : CBaseCommandResult(_hrInternalError, _dwCode, szMessageW)
         {
         }
         CCommandResult(_In_ const CCommandResult &) = delete;
@@ -149,8 +151,8 @@ public:
     VOID OnClose(_In_ CloseCallback_t cCloseCallback) noexcept;
 
     HRESULT Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
-                    _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES],
-                    _In_opt_ DWORD dwTimeoutMs = INFINITE, _In_opt_ HANDLE hAbortEvent = nullptr,
+                    _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES], _In_opt_ DWORD dwTimeoutMs = INFINITE,
+                    _In_opt_ HANDLE hAbortEvent = nullptr,
                     _In_opt_ VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback = nullptr,
                     _In_opt_ ConnectPreflightCallback_t cPreflight = nullptr) noexcept;
     VOID Close(_In_ USHORT nCode = 1000, _In_opt_z_ LPCSTR szReasonA = nullptr) noexcept;
@@ -161,8 +163,8 @@ public:
 
     HRESULT SendCommand(_In_ USHORT nCmd, _In_reads_bytes_(nPayloadLen) LPCVOID lpPayload, _In_ SIZE_T nPayloadLen);
     HRESULT SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_bytes_opt_(nPayloadLen) LPCVOID lpPayload, _In_ SIZE_T nPayloadLen,
-                                    _Out_ std::vector<BYTE> &reply) noexcept;
-    CCommandResult OpenUdpChannel();
+                                    _Out_ std::vector<BYTE> &reply, _In_opt_ HANDLE hAbortEvent = nullptr) noexcept;
+    CCommandResult OpenUdpChannel(_In_opt_ HANDLE hAbortEvent = nullptr);
     HRESULT SendUdpCommand(_In_ USHORT nCmd, _In_reads_bytes_(nPayloadLen) LPCVOID lpPayload, _In_ SIZE_T nPayloadLen);
 
     CCommandResult CreateUserCommand(_In_z_ LPCSTR szUserNameA, _In_reads_bytes_(nPublicKeyLen) LPCVOID lpPublicKey,
@@ -170,10 +172,8 @@ public:
     CCommandResult DeleteUserCommand(_In_z_ LPCSTR szUserNameA);
     CCommandResult ResetUserCredentialsCommand(_In_z_ LPCSTR szUserNameA, _In_reads_bytes_(nPublicKeyLen) LPCVOID lpPublicKey,
                                                _In_ SIZE_T nPublicKeyLen);
-    CCommandResult ChangeUserCredentialsCommand(_In_reads_bytes_(nOldPrivateKeyLen) LPCVOID lpOldPrivateKey,
-                                                _In_ SIZE_T nOldPrivateKeyLen,
-                                                _In_reads_bytes_(nNewPublicKeyLen) LPCVOID lpNewPublicKey,
-                                                _In_ SIZE_T nNewPublicKeyLen);
+    CCommandResult ChangeUserCredentialsCommand(_In_reads_bytes_(nOldPrivateKeyLen) LPCVOID lpOldPrivateKey, _In_ SIZE_T nOldPrivateKeyLen,
+                                                _In_reads_bytes_(nNewPublicKeyLen) LPCVOID lpNewPublicKey, _In_ SIZE_T nNewPublicKeyLen);
     CCommandResult RebootCommand();
 
     static CCommandResult BuildCommandResultFromStandardReply(_In_ std::vector<BYTE> &reply);
@@ -195,7 +195,7 @@ private:
 private:
     LONG SetConnectionState(_In_ LONG nConnState) noexcept;
 
-    VOID OnWsMessage(_In_ const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText);
+    VOID OnWsMessage(_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText);
     VOID OnWsClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA);
     VOID OnWsError(_In_ HRESULT hRes, _In_ BOOL bIsRead);
 
@@ -253,7 +253,7 @@ private:
     BYTE m_aUdpClientBaseIV[SESSION_IV_LEN]{};
     BYTE m_aWsNonce[NONCE_SIZE]{};
     std::wstring m_strHostNameW;
-    SOCKET m_hUdpSocket{INVALID_SOCKET};
+    SOCKET m_hUdpSocket{ INVALID_SOCKET };
     std::vector<BYTE> m_vecOutput;
     std::vector<BYTE> m_vecUdpOutput;
 

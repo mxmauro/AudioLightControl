@@ -86,6 +86,16 @@ public:
         return sColor;
     }
 
+    BOOL GetSpectrumColorLevels(_Out_ float &fValue, _Out_ float &fWhite, _Out_ float &fMaster) const noexcept final
+    {
+        CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
+
+        fValue = m_sCurrentState.fValue;
+        fWhite = m_sCurrentState.fWhite;
+        fMaster = m_sCurrentState.fMaster;
+        return TRUE;
+    }
+
     HRESULT OnPostAttachEvent() noexcept final;
 
     static Config GetDefaultConfig()
@@ -130,6 +140,7 @@ private:
         float fBaseBlue{ 0.0f };
         float fValue{ 0.0f };
         float fWhite{ 0.0f };
+        float fMaster{ 1.0f };
         float fHiHatsSparkleAirPowerRMS{ 0.0f };
         float fSparkSmooth{ 0.0f };
         float fOnset{ 0.0f };

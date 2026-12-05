@@ -26,6 +26,7 @@ public:
         X1ButtonUp,
         X2ButtonDown,
         X2ButtonUp,
+        Wheel,
         Move
     } MouseEventType_t;
 
@@ -35,6 +36,7 @@ public:
         INT yPos;
         INT iCol;
         INT iRow;
+        INT iWheelDelta;
         BYTE bControlKeyPressed : 1;
         BYTE bShiftKeyPressed : 1;
         BYTE bMouseLeftButtonPressed : 1;
@@ -44,11 +46,11 @@ public:
         BYTE bMouseX2ButtonPressed : 1;
     } MouseEvent_t;
 
-    typedef std::function<VOID (_Inout_ BOOL &/*bContinueClosing*/)> CloseEventCallback_t;
-    typedef std::function<VOID ()> DestroyEventCallback_t;
-    typedef std::function<VOID (_In_ INT /*iTotalCols*/, _In_ INT /*iTotalRows*/)> ResizeEventCallback_t;
-    typedef std::function<VOID (_In_ MouseEvent_t &/*sEvent*/)> MouseEventCallback_t;
-    typedef std::function<VOID ()> ReleaseCaptureEventCallback_t;
+    typedef std::function<VOID(_Inout_ BOOL & /*bContinueClosing*/)> CloseEventCallback_t;
+    typedef std::function<VOID()> DestroyEventCallback_t;
+    typedef std::function<VOID(_In_ INT /*iTotalCols*/, _In_ INT /*iTotalRows*/)> ResizeEventCallback_t;
+    typedef std::function<VOID(_In_ MouseEvent_t & /*sEvent*/)> MouseEventCallback_t;
+    typedef std::function<VOID()> ReleaseCaptureEventCallback_t;
 
     typedef struct InitParams_s {
         HINSTANCE hInstance{ nullptr };
@@ -60,6 +62,7 @@ public:
         HMENU hMenu{ nullptr };
         INT iRows{ 25 };
         INT iCols{ 80 };
+        BOOL bFixedSize{ FALSE };
     } InitParams_t;
 
 public:
@@ -81,6 +84,7 @@ public:
     HRESULT AttachWindow(_In_ CTUiWindow *lpWindow, _In_ INT iX, _In_ INT iY, _In_ GuiTerminal::RegionHandle hParentRegion) noexcept;
     HRESULT AttachWindow(_In_ CTUiWindow *lpWindow, _In_ INT iX, _In_ INT iY, _In_ CTUiWindow *lpParentWindow) noexcept;
     HRESULT DetachWindow(_In_ CTUiWindow *lpWindow) noexcept;
+    VOID DetachRegionWindows(_In_ GuiTerminal::RegionHandle hRegion) noexcept;
     HRESULT GetWindowRegionLocation(_In_ CTUiWindow *lpWindow, _Out_opt_ LPINT lpiX, _Out_opt_ LPINT lpiY, _Out_opt_ LPINT lpiWidth,
                                     _Out_opt_ LPINT lpiHeight) const noexcept;
     HRESULT RelocateWindow(_In_ CTUiWindow *lpWindow, _In_ INT iX, _In_ INT iY) noexcept;
@@ -119,7 +123,7 @@ public:
         return m_hMainWnd;
     }
 
-    GuiTerminal::Control* Terminal() noexcept
+    GuiTerminal::Control *Terminal() noexcept
     {
         return m_lpGuiTerminal;
     }
@@ -154,11 +158,12 @@ private:
     HRESULT m_hrExitCode{ S_OK };
     BOOL m_bMouseCaptured{ FALSE };
     BOOL m_bChildWindow{ FALSE };
+    BOOL m_bFixedSize{ FALSE };
     GuiTerminal::RegionHandle m_hMouseCaptureRegion{ nullptr };
     CloseEventCallback_t m_cCloseEventCallback{ nullptr };
     DestroyEventCallback_t m_cDestroyEventCallback{ nullptr };
     ResizeEventCallback_t m_cResizeEventCallback{ nullptr };
     MouseEventCallback_t m_cMouseEventCallback{ nullptr };
     ReleaseCaptureEventCallback_t m_cReleaseCaptureEventCallback{ nullptr };
-    ankerl::unordered_dense::map<GuiTerminal::RegionHandle, CTUiWindow*> m_mapRegionWnd;
+    ankerl::unordered_dense::map<GuiTerminal::RegionHandle, CTUiWindow *> m_mapRegionWnd;
 };

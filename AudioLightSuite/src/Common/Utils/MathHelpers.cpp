@@ -49,8 +49,7 @@ float CBiQuad::Process(_In_ float x)
     return y;
 }
 
-float CEnvelope::Process(_In_ float signal, _In_ float sampleRate, _In_ float attackTimeSec,
-                         _In_ float releaseTimeSec)
+float CEnvelope::Process(_In_ float signal, _In_ float sampleRate, _In_ float attackTimeSec, _In_ float releaseTimeSec)
 {
     if (attackTimeSec < 1e-5f)
     {

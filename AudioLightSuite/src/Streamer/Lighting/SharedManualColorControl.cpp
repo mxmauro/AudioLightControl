@@ -14,17 +14,24 @@ static const BYTE aFixedColorButtonsPalette[6][4][3] = {
     { { 0x55, 0x22, 0x00 }, { 0x00, 0x55, 0x22 }, { 0x00, 0x11, 0x44 }, { 0x44, 0x00, 0x44 } },
 };
 
+static const BYTE aExtraColorButtonsPalette[3][5][3] = {
+    { { 0x80, 0x80, 0x80 }, { 0xC0, 0xC0, 0xC0 }, { 0xFF, 0xE4, 0xB5 }, { 0xFF, 0xC0, 0xCB }, { 0x00, 0x00, 0x00 } },
+    { { 0x80, 0x00, 0x00 }, { 0x80, 0x80, 0x00 }, { 0x00, 0x80, 0x80 }, { 0x00, 0x00, 0x80 }, { 0x80, 0x00, 0x80 } },
+    { { 0xFF, 0x80, 0x80 }, { 0x80, 0xFF, 0x80 }, { 0x80, 0xFF, 0xFF }, { 0x80, 0x80, 0xFF }, { 0xFF, 0x80, 0xFF } },
+};
+
 // -----------------------------------------------------------------------------
 
 static constexpr INT FIXED_BUTTONS_ROWS = 3;
-static constexpr INT FIXED_BUTTONS_COLS = 8;
+static constexpr INT ORIGINAL_BUTTONS_COLS = 8;
+static constexpr INT FIXED_BUTTONS_COLS = 13;
 static constexpr INT PALETTE_BUTTON_HEIGHT = 2;
 static constexpr INT PALETTE_BUTTON_WIDTH = 3;
 static constexpr INT PALETTE_ROW_STEP = 3;
 static constexpr INT PALETTE_COL_STEP = 4;
 static constexpr INT PALETTE_TOP_ROW = 1;
 static constexpr INT PALETTE_WIDTH = FIXED_BUTTONS_COLS * PALETTE_BUTTON_WIDTH + (FIXED_BUTTONS_COLS - 1);
-static constexpr INT DEVICE_COLUMN_WIDTH = 20;
+static constexpr INT DEVICE_COLUMN_WIDTH = 21;
 static constexpr INT DEVICE_PALETTE_GAP = 3;
 static constexpr INT PALETTE_CONTROL_GAP = 2;
 static constexpr INT CONTROL_WIDTH = 3;
@@ -33,6 +40,16 @@ static constexpr INT VISIBLE_DEVICE_ROWS = 6;
 static constexpr INT SCROLL_UP_ROW = 1;
 static constexpr INT FIRST_VISIBLE_DEVICE_ROW = SCROLL_UP_ROW + 1;
 static constexpr INT SCROLL_DOWN_ROW = PANEL_CONTENT_HEIGHT;
+
+static const BYTE *GetPaletteColor(_In_ INT iRow, _In_ INT iCol) noexcept
+{
+    if (iCol < ORIGINAL_BUTTONS_COLS)
+    {
+        INT iPaletteIndex = iRow * ORIGINAL_BUTTONS_COLS + iCol;
+        return aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4];
+    }
+    return aExtraColorButtonsPalette[iRow][iCol - ORIGINAL_BUTTONS_COLS];
+}
 
 // -----------------------------------------------------------------------------
 
@@ -126,12 +143,12 @@ VOID CSharedManualColorControlWindow::OnMouseEvent(_In_ CTUiWindowManager::Mouse
                 iHitCol >= GetPaletteLeftColumn() + iCol * PALETTE_COL_STEP &&
                 iHitCol < GetPaletteLeftColumn() + iCol * PALETTE_COL_STEP + PALETTE_BUTTON_WIDTH)
             {
-                const INT iPaletteIndex = iRow * FIXED_BUTTONS_COLS + iCol;
+                const BYTE *lpColor = GetPaletteColor(iRow, iCol);
 
                 sAction.eType = ManualColorActionType_t::SetFixedPaletteColor;
-                sAction.uRed = aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][0];
-                sAction.uGreen = aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][1];
-                sAction.uBlue = aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][2];
+                sAction.uRed = lpColor[0];
+                sAction.uGreen = lpColor[1];
+                sAction.uBlue = lpColor[2];
 
                 BroadcastAction(sAction);
                 return;
@@ -145,8 +162,7 @@ VOID CSharedManualColorControlWindow::OnMouseEvent(_In_ CTUiWindowManager::Mouse
         {
             sAction.eType = ManualColorActionType_t::DecreaseBrightness;
         }
-        else if (iHitRow >= PALETTE_TOP_ROW + PALETTE_ROW_STEP &&
-                 iHitRow < PALETTE_TOP_ROW + PALETTE_ROW_STEP + PALETTE_BUTTON_HEIGHT)
+        else if (iHitRow >= PALETTE_TOP_ROW + PALETTE_ROW_STEP && iHitRow < PALETTE_TOP_ROW + PALETTE_ROW_STEP + PALETTE_BUTTON_HEIGHT)
         {
             sAction.eType = ManualColorActionType_t::IncreaseBrightness;
         }
@@ -210,29 +226,25 @@ VOID CSharedManualColorControlWindow::RenderPalette() noexcept
         {
             for (INT iCol = 0; iCol < FIXED_BUTTONS_COLS; iCol++)
             {
-                const INT iPaletteIndex = iRow * FIXED_BUTTONS_COLS + iCol;
+                const BYTE *lpColor = GetPaletteColor(iRow, iCol);
+                BOOL bBlack = (lpColor[0] == 0 && lpColor[1] == 0 && lpColor[2] == 0) ? TRUE : FALSE;
 
-                m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;%dH\x1b[48;2;%u;%u;%um   \x1b[0m",
+                m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;%dH\x1b[48;2;%u;%u;%um\x1b[38;2;220;220;220m%s\x1b[0m",
                                                  PALETTE_TOP_ROW + iRow * PALETTE_ROW_STEP + h,
-                                                 GetPaletteLeftColumn() + PALETTE_COL_STEP * iCol,
-                                                 aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][0],
-                                                 aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][1],
-                                                 aFixedColorButtonsPalette[iPaletteIndex / 4][iPaletteIndex % 4][2]);
+                                                 GetPaletteLeftColumn() + PALETTE_COL_STEP * iCol, lpColor[0], lpColor[1], lpColor[2],
+                                                 (bBlack != FALSE && h == 0) ? L" \u25a1 " : L"   ");
             }
         }
     }
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;18;92;165m\x1b[38;2;210;240;255m - \x1b[0m",
                                      GetControlLeftColumn());
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;%dH\x1b[48;2;18;92;165m   \x1b[0m",
-                                     GetControlLeftColumn());
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;%dH\x1b[48;2;18;92;165m   \x1b[0m", GetControlLeftColumn());
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;%dH\x1b[48;2;28;125;195m\x1b[38;2;225;245;255m + \x1b[0m",
                                      GetControlLeftColumn());
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;%dH\x1b[48;2;28;125;195m   \x1b[0m",
-                                     GetControlLeftColumn());
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;%dH\x1b[48;2;28;125;195m   \x1b[0m", GetControlLeftColumn());
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;%dH\x1b[48;2;30;136;229m\x1b[38;2;235;250;255m A \x1b[0m",
                                      GetControlLeftColumn());
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[8;%dH\x1b[48;2;30;136;229m   \x1b[0m",
-                                     GetControlLeftColumn());
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[8;%dH\x1b[48;2;30;136;229m   \x1b[0m", GetControlLeftColumn());
 }
 
 VOID CSharedManualColorControlWindow::RenderDeviceList() noexcept
@@ -273,8 +285,8 @@ VOID CSharedManualColorControlWindow::RenderDeviceLine(_In_ INT iDeviceIndex, _I
 
 VOID CSharedManualColorControlWindow::RenderDeviceScrollButton(_In_ INT iRow, _In_ BOOL bUp, _In_ BOOL bEnabled) noexcept
 {
-    const WCHAR *szStyleW = (bEnabled != FALSE) ? L"\x1b[48;2;18;92;165m\x1b[38;2;210;240;255m"
-                                                 : L"\x1b[48;2;13;42;74m\x1b[38;2;82;132;173m";
+    const WCHAR *szStyleW =
+        (bEnabled != FALSE) ? L"\x1b[48;2;18;92;165m\x1b[38;2;210;240;255m" : L"\x1b[48;2;13;42;74m\x1b[38;2;82;132;173m";
     const WCHAR chArrow = (bUp != FALSE) ? L'\u25B2' : L'\u25BC';
 
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H%s%*ls%lc%*ls\x1b[0m", iRow, szStyleW,

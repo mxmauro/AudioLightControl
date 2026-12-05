@@ -38,14 +38,15 @@ public:
         dwTimeoutMs = _dwTimeoutMs;
         cCallback = std::move(_cCallback);
 
-        return Start([this, dwTimeoutMs, cCallback]() -> DWORD
-        {
-            if (::WaitForSingleObject(GetExitEvent(), dwTimeoutMs) == WAIT_TIMEOUT)
+        return Start(
+            [this, dwTimeoutMs, cCallback]() -> DWORD
             {
-                cCallback();
-            }
-            return 0;
-        });
+                if (::WaitForSingleObject(GetExitEvent(), dwTimeoutMs) == WAIT_TIMEOUT)
+                {
+                    cCallback();
+                }
+                return 0;
+            });
 
         // Done
         return S_OK;

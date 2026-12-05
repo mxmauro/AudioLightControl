@@ -111,9 +111,7 @@ public:
     {
     public:
         CInputConfigCommandResult() = default;
-        explicit CInputConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
-        {
-        }
+        explicit CInputConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError) {}
         CInputConfigCommandResult(_In_ const CInputConfigCommandResult &) = delete;
         CInputConfigCommandResult(_Inout_ CInputConfigCommandResult &&) noexcept = default;
         ~CInputConfigCommandResult() = default;
@@ -137,9 +135,7 @@ public:
     {
     public:
         CLightingConfigCommandResult() = default;
-        explicit CLightingConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
-        {
-        }
+        explicit CLightingConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError) {}
         CLightingConfigCommandResult(_In_ const CLightingConfigCommandResult &) = delete;
         CLightingConfigCommandResult(_Inout_ CLightingConfigCommandResult &&) noexcept = default;
         ~CLightingConfigCommandResult() = default;
@@ -170,39 +166,37 @@ public:
     }
 
     HRESULT Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
-                    _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES],
-                    _In_opt_ DWORD dwTimeoutMs = INFINITE, _In_opt_ HANDLE hAbortEvent = nullptr,
+                    _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES], _In_opt_ DWORD dwTimeoutMs = INFINITE,
+                    _In_opt_ HANDLE hAbortEvent = nullptr,
                     _In_opt_ CIotCommClient::VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback = nullptr) noexcept;
     CCommandResult SetHostNameCommand(_In_z_ LPCSTR szHostNameA);
     CInputConfigCommandResult GetInputConfigCommand();
     CCommandResult SetInputConfigCommand(_In_ const InputConfig_t &sConfig);
-    CLightingConfigCommandResult GetLightingConfigCommand();
+    CLightingConfigCommandResult GetLightingConfigCommand(_In_opt_ HANDLE hAbortEvent = nullptr);
     CCommandResult SetLightingConfigCommand(_In_ const LightingConfig_t &sConfig);
     HRESULT SetColorCommand(_In_ BYTE byTarget, _In_ const SetColorCommand_t &sColor, _In_ BOOL bReliable);
     HRESULT FadeToColorCommand(_In_ BYTE byTarget, _In_ const FadeToColorCommand_t &sColor, _In_ BOOL bReliable);
     HRESULT SetAndFadeToColorCommand(_In_ BYTE byTarget, _In_ const SetAndFadeToColorCommand_t &sColor, _In_ BOOL bReliable);
-    HRESULT SetRawDmxChannelDataCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                        _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen);
-    HRESULT SetRawDmxChannelDataUdpCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                           _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen);
+    HRESULT SetRawDmxChannelDataCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel, _In_reads_bytes_(nDataLen) LPCVOID lpData,
+                                        _In_ SIZE_T nDataLen);
+    HRESULT SetRawDmxChannelDataUdpCommand(_In_ BYTE byTarget, _In_ USHORT nStartChannel, _In_reads_bytes_(nDataLen) LPCVOID lpData,
+                                           _In_ SIZE_T nDataLen);
     HRESULT SetRawWs281xRgbDataCommand(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
                                        _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen);
     HRESULT SetRawWs281xRgbDataUdpCommand(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
                                           _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen);
 
 private:
-    HRESULT SendColorCommand(_In_ USHORT nCmd, _In_ BYTE byTarget, _In_reads_(nValues) const USHORT *lpValues,
-                             _In_ SIZE_T nValues, _In_ BOOL bReliable);
-    static HRESULT CheckCompatibility(_Inout_ CHttpClient &cHttpClient, _In_z_ LPCWSTR szHostNameW,
-                                      _In_opt_ HANDLE hAbortEvent) noexcept;
+    HRESULT SendColorCommand(_In_ USHORT nCmd, _In_ BYTE byTarget, _In_reads_(nValues) const USHORT *lpValues, _In_ SIZE_T nValues,
+                             _In_ BOOL bReliable);
+    static HRESULT CheckCompatibility(_Inout_ CHttpClient &cHttpClient, _In_z_ LPCWSTR szHostNameW, _In_opt_ HANDLE hAbortEvent) noexcept;
     static constexpr SIZE_T MAX_MSG_SIZE = 2000;
     static CInputConfigCommandResult BuildInputConfigCommandResult(_In_ const std::vector<BYTE> &reply);
     static CLightingConfigCommandResult BuildLightingConfigCommandResult(_In_ const std::vector<BYTE> &reply);
     static HRESULT BuildInputConfigPayload(_In_ const InputConfig_t &sConfig, _Out_ std::vector<BYTE> &payload) noexcept;
     static HRESULT BuildLightingConfigPayload(_In_ const LightingConfig_t &sConfig, _Out_ std::vector<BYTE> &payload) noexcept;
-    static HRESULT BuildRawDmxChannelDataPayload(_In_ BYTE byTarget, _In_ USHORT nStartChannel,
-                                                 _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen,
-                                                 _Out_ std::vector<BYTE> &payload) noexcept;
+    static HRESULT BuildRawDmxChannelDataPayload(_In_ BYTE byTarget, _In_ USHORT nStartChannel, _In_reads_bytes_(nDataLen) LPCVOID lpData,
+                                                 _In_ SIZE_T nDataLen, _Out_ std::vector<BYTE> &payload) noexcept;
     static HRESULT BuildRawWs281xRgbDataPayload(_In_ BYTE byTarget, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
                                                 _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen,
                                                 _Out_ std::vector<BYTE> &payload) noexcept;

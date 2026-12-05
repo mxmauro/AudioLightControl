@@ -1,5 +1,10 @@
 #include "Ws281xLighting.h"
+#include "Utils\Exception2HR.h"
 #include "Utils\Timer.h"
+
+// -----------------------------------------------------------------------------
+
+static constexpr USHORT DEFAULT_STRIP_LENGTH = 150;
 
 // -----------------------------------------------------------------------------
 
@@ -9,27 +14,17 @@ CWs281xLighting::CWs281xLighting(_In_ const CAudioProcessors &cAudioProcessors) 
 
 HRESULT CWs281xLighting::SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept
 {
-    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors, m_nStripLength, 0x2815);
-}
+    HRESULT hRes;
 
-HRESULT CWs281xLighting::SetupStripLength(_In_ USHORT nStripLength) noexcept
-{
-    try
+    hRes = TranslateToHresult([&]()
     {
-        if (nStripLength == 0 || nStripLength > 300)
-        {
-            return E_INVALIDARG;
-        }
-        m_vecStripColors.resize(nStripLength);
-        m_vecPreviewColors.resize(nStripLength);
-        m_vecRgbBytes.resize(static_cast<SIZE_T>(nStripLength) * 3);
-        m_nStripLength = nStripLength;
-    }
-    catch (const std::bad_alloc &)
+        m_sEffects = sEffects;
+    });
+    if (FAILED(hRes))
     {
-        return E_OUTOFMEMORY;
+        return hRes;
     }
-    return S_OK;
+    return InitializeStripState(DEFAULT_STRIP_LENGTH);
 }
 
 HRESULT CWs281xLighting::SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, _In_ BYTE byLightingSlot) noexcept
@@ -65,8 +60,28 @@ VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexce
 {
     CBaseAudioProcessor::RGB sColor;
 
-    m_cEffectDirector.Process(sFrame, GetCurrentTimeMs());
-    if ((!m_lpNodeDevice) || m_lpNodeDevice->IsConnected() == FALSE)
+    std::shared_ptr<StripState> spState;
+
+    {
+        CMutex::CAutoLock lock(m_cStripStateMutex);
+        spState = m_spStripState;
+    }
+    if (!spState)
+    {
+        return;
+    }
+    {
+        CMutex::CAutoLock lock(spState->cMutex);
+        spState->cEffectDirector.Process(sFrame, GetCurrentTimeMs());
+        spState->cEffectDirector.GetStripColors(spState->vecStripColors.data(), spState->vecStripColors.size());
+        for (SIZE_T i = 0; i < spState->vecStripColors.size(); i++)
+        {
+            spState->vecRgbBytes[i * 3] = static_cast<BYTE>(spState->vecStripColors[i].uRed >> 8);
+            spState->vecRgbBytes[i * 3 + 1] = static_cast<BYTE>(spState->vecStripColors[i].uGreen >> 8);
+            spState->vecRgbBytes[i * 3 + 2] = static_cast<BYTE>(spState->vecStripColors[i].uBlue >> 8);
+        }
+    }
+    if (!m_lpNodeDevice || m_lpNodeDevice->IsConnected() == FALSE)
     {
         return;
     }
@@ -75,19 +90,8 @@ VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexce
         SendUniformColor(sColor);
         return;
     }
-    if (m_vecStripColors.empty())
-    {
-        return;
-    }
-
-    m_cEffectDirector.GetStripColors(m_vecStripColors.data(), m_vecStripColors.size());
-    for (SIZE_T i = 0; i < m_vecStripColors.size(); i++)
-    {
-        m_vecRgbBytes[i * 3] = static_cast<BYTE>(m_vecStripColors[i].uRed >> 8);
-        m_vecRgbBytes[i * 3 + 1] = static_cast<BYTE>(m_vecStripColors[i].uGreen >> 8);
-        m_vecRgbBytes[i * 3 + 2] = static_cast<BYTE>(m_vecStripColors[i].uBlue >> 8);
-    }
-    m_lpNodeDevice->SendRawWs281xRgbData(m_byLightingSlot, 1, m_nStripLength, m_vecRgbBytes.data(), m_vecRgbBytes.size());
+    m_lpNodeDevice->SendRawWs281xRgbData(m_byLightingSlot, 1, static_cast<USHORT>(spState->vecStripColors.size()),
+                                         spState->vecRgbBytes.data(), spState->vecRgbBytes.size());
 }
 
 HRESULT CWs281xLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept
@@ -96,52 +100,91 @@ HRESULT CWs281xLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAc
 
     switch (sAction.eType)
     {
-        case ManualColorActionType_t::SetFixedPaletteColor:
+    case ManualColorActionType_t::SetFixedPaletteColor:
+        m_sManualColor.bFixedIsActive = TRUE;
+        m_sManualColor.uRed = sAction.uRed;
+        m_sManualColor.uGreen = sAction.uGreen;
+        m_sManualColor.uBlue = sAction.uBlue;
+        m_sManualColor.uBrightness = 255;
+        break;
+
+    case ManualColorActionType_t::IncreaseBrightness:
+    case ManualColorActionType_t::DecreaseBrightness:
+        if (m_sManualColor.bFixedIsActive == FALSE)
+        {
             m_sManualColor.bFixedIsActive = TRUE;
-            m_sManualColor.uRed = sAction.uRed;
-            m_sManualColor.uGreen = sAction.uGreen;
-            m_sManualColor.uBlue = sAction.uBlue;
+            m_sManualColor.uRed = m_sManualColor.uGreen = m_sManualColor.uBlue = 255;
             m_sManualColor.uBrightness = 255;
-            break;
+        }
+        else if (sAction.eType == ManualColorActionType_t::IncreaseBrightness)
+        {
+            m_sManualColor.uBrightness = (m_sManualColor.uBrightness < 240) ? m_sManualColor.uBrightness + 16 : 255;
+        }
+        else
+        {
+            m_sManualColor.uBrightness = (m_sManualColor.uBrightness >= 16) ? m_sManualColor.uBrightness - 16 : 0;
+        }
+        break;
 
-        case ManualColorActionType_t::IncreaseBrightness:
-        case ManualColorActionType_t::DecreaseBrightness:
-            if (m_sManualColor.bFixedIsActive == FALSE)
-            {
-                m_sManualColor.bFixedIsActive = TRUE;
-                m_sManualColor.uRed = m_sManualColor.uGreen = m_sManualColor.uBlue = 255;
-                m_sManualColor.uBrightness = 255;
-            }
-            else if (sAction.eType == ManualColorActionType_t::IncreaseBrightness)
-            {
-                m_sManualColor.uBrightness = (m_sManualColor.uBrightness < 240) ? m_sManualColor.uBrightness + 16 : 255;
-            }
-            else
-            {
-                m_sManualColor.uBrightness = (m_sManualColor.uBrightness >= 16) ? m_sManualColor.uBrightness - 16 : 0;
-            }
-            break;
+    case ManualColorActionType_t::ReturnToAutomaticMode:
+        m_sManualColor.bFixedIsActive = FALSE;
+        break;
 
-        case ManualColorActionType_t::ReturnToAutomaticMode:
-            m_sManualColor.bFixedIsActive = FALSE;
-            break;
-
-        default:
-            return E_INVALIDARG;
+    default:
+        return E_INVALIDARG;
     }
     return S_OK;
 }
 
 HRESULT CWs281xLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
-                                                           _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                                           _In_ SIZE_T nReasonLen) noexcept
+                                                           _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept
 {
-    if (sLighting.eType != CAudioLightNodeClient::LightingTypeWs281x || sLighting.nLedCount != m_nStripLength)
+    if (sLighting.eType != CAudioLightNodeClient::LightingTypeWs281x || sLighting.nLedCount == 0 || sLighting.nLedCount > 300)
     {
-        wcsncpy_s(szReasonW, nReasonLen, L"Configured as WS281x but Node output differs", _TRUNCATE);
+        wcsncpy_s(szReasonW, nReasonLen, L"Invalid WS281x Node output", _TRUNCATE);
         return E_INVALIDARG;
     }
+    HRESULT hRes = InitializeStripState(sLighting.nLedCount);
+
+    if (FAILED(hRes))
+    {
+        return hRes;
+    }
     szReasonW[0] = 0;
+    return S_OK;
+}
+
+HRESULT CWs281xLighting::InitializeStripState(_In_ USHORT nStripLength) noexcept
+{
+    std::shared_ptr<StripState> spState;
+    HRESULT hRes;
+
+    hRes = TranslateToHresult([&]()
+    {
+        spState = std::make_shared<StripState>();
+    });
+    if (SUCCEEDED(hRes))
+    {
+        hRes = spState->cEffectDirector.Initialize(m_sEffects, m_cAudioProcessors, nStripLength, 0x2815);
+    }
+    if (FAILED(hRes))
+    {
+        return hRes;
+    }
+    hRes = TranslateToHresult([&]()
+    {
+        spState->vecStripColors.resize(nStripLength);
+        spState->vecPreviewColors.resize(nStripLength);
+        spState->vecRgbBytes.resize(static_cast<SIZE_T>(nStripLength) * 3);
+    });
+    if (FAILED(hRes))
+    {
+        return hRes;
+    }
+    {
+        CMutex::CAutoLock lock(m_cStripStateMutex);
+        m_spStripState = std::move(spState);
+    }
     return S_OK;
 }
 
@@ -167,22 +210,22 @@ BOOL CWs281xLighting::GetColor(_Out_ CBaseAudioProcessor::RGB &sColor) noexcept
 
     switch (m_eOutputMode)
     {
-        case OutputMode::Rgb:
-            sColor = m_lpAudioProcessor->GetRGBColor();
-            return TRUE;
+    case OutputMode::Rgb:
+        sColor = m_lpAudioProcessor->GetRGBColor();
+        return TRUE;
 
-        case OutputMode::White:
-            sColor.uRed = sColor.uGreen = sColor.uBlue = m_lpAudioProcessor->GetWhiteColor();
-            return TRUE;
+    case OutputMode::White:
+        sColor.uRed = sColor.uGreen = sColor.uBlue = m_lpAudioProcessor->GetWhiteColor();
+        return TRUE;
 
-        case OutputMode::UV:
-            sColor.uRed = static_cast<USHORT>((static_cast<UINT32>(m_lpAudioProcessor->GetUVColor()) * 6) / 10);
-            sColor.uGreen = 0;
-            sColor.uBlue = m_lpAudioProcessor->GetUVColor();
-            return TRUE;
+    case OutputMode::UV:
+        sColor.uRed = static_cast<USHORT>((static_cast<UINT32>(m_lpAudioProcessor->GetUVColor()) * 6) / 10);
+        sColor.uGreen = 0;
+        sColor.uBlue = m_lpAudioProcessor->GetUVColor();
+        return TRUE;
 
-        default:
-            return FALSE;
+    default:
+        return FALSE;
     }
 }
 
@@ -214,21 +257,28 @@ VOID CWs281xLighting::RenderStripPreview() noexcept
 
     if (GetColor(sColor) != FALSE)
     {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%u;%u;%um%*ls\x1b[0m",
-                                         sColor.uRed >> 8, sColor.uGreen >> 8, sColor.uBlue >> 8, iWidth, L"");
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%u;%u;%um%*ls\x1b[0m", sColor.uRed >> 8,
+                                         sColor.uGreen >> 8, sColor.uBlue >> 8, iWidth, L"");
         return;
     }
 
-    if (m_vecPreviewColors.empty())
+    std::shared_ptr<StripState> spState;
+    {
+        CMutex::CAutoLock lock(m_cStripStateMutex);
+        spState = m_spStripState;
+    }
+    if (!spState)
     {
         return;
     }
-
-    m_cEffectDirector.GetStripColors(m_vecPreviewColors.data(), m_vecPreviewColors.size());
+    {
+        CMutex::CAutoLock lock(spState->cMutex);
+        spState->cEffectDirector.GetStripColors(spState->vecPreviewColors.data(), spState->vecPreviewColors.size());
+    }
     for (INT iColumn = 0; iColumn < iWidth; iColumn++)
     {
-        const SIZE_T nColorIndex = static_cast<SIZE_T>(iColumn) * m_vecPreviewColors.size() / static_cast<SIZE_T>(iWidth);
-        const CBaseAudioProcessor::RGB &sPreviewColor = m_vecPreviewColors[nColorIndex];
+        const SIZE_T nColorIndex = static_cast<SIZE_T>(iColumn) * spState->vecPreviewColors.size() / static_cast<SIZE_T>(iWidth);
+        const CBaseAudioProcessor::RGB &sPreviewColor = spState->vecPreviewColors[nColorIndex];
 
         m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;%u;%u;%um \x1b[0m", iColumn + 1,
                                          sPreviewColor.uRed >> 8, sPreviewColor.uGreen >> 8, sPreviewColor.uBlue >> 8);

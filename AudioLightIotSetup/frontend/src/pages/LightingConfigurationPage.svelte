@@ -1,10 +1,14 @@
 <script lang="ts">
 import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-import CirclePlusIcon from '@lucide/svelte/icons/circle-plus';
-import CircleXIcon from '@lucide/svelte/icons/circle-x';
+import LayersIcon from '@lucide/svelte/icons/layers';
+import LightbulbIcon from '@lucide/svelte/icons/lightbulb';
+import PlusIcon from '@lucide/svelte/icons/plus';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import SaveIcon from '@lucide/svelte/icons/save';
+import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+import Trash2Icon from '@lucide/svelte/icons/trash-2';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
-import type { AudioLightClient, InputConfig, LightingConfig } from '../lib/audiolight/client';
+import type { AudioLightClient, InputConfig, LightingConfig } from '../core/audiolight/client';
 import {
 	type DeviceConfiguration,
 	DMX_SPECIAL_CHANNELS,
@@ -15,10 +19,10 @@ import {
 	isDmxSpecialChannel,
 	toEditableLightingConfiguration,
 	toLightingConfiguration
-} from '../lib/device-config';
-import { type DmxFixturePreset, fixturesMatch, getDmxFixturePresets, normalizeFixtureType } from '../lib/dmx/fixture-manager';
-import type { DeviceInfo } from '../lib/session';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+} from '../core/device-config';
+import { type DmxFixturePreset, fixturesMatch, getDmxFixturePresets, normalizeFixtureType } from '../core/dmx/fixture-manager';
+import type { DeviceInfo } from '../core/session';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 let {
 	client,
@@ -91,7 +95,7 @@ const defaultOutput = (type: DeviceConfiguration['output']): DeviceConfiguration
 		return { output: 'dmx', txGpio: 0, fixtures: [] };
 	}
 	if (type === 'ws281x') {
-		return { output: 'ws281x', dataGpio: 0, mirrorGpio: 1, ledCount: 1 };
+		return { output: 'ws281x', dataGpio: 0, ledCount: 1 };
 	}
 	return { output: 'rgb5050', redGpio: 0, greenGpio: 1, blueGpio: 2, activeLow: true };
 };
@@ -384,7 +388,9 @@ $effect(() => {
 
 <form class="card bg-surface-100-900 mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-4 p-4" onsubmit={preventSubmit}>
 	<header class="flex items-start justify-between gap-3">
-		<h1 class="text-base font-semibold text-primary-600-400">Lighting configuration</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<LightbulbIcon class="shrink-0 text-primary-500" />Lighting configuration
+		</h1>
 		<button
 			class="btn btn-icon shrink-0 !border-0 !bg-transparent text-warning-500 hover:!bg-transparent hover:text-warning-400"
 			type="button"
@@ -405,10 +411,12 @@ $effect(() => {
 	{:else}
 		<div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
 			{#each draft as output, outputIndex (outputIndex)}
-				<section class="rounded-container-token border border-surface-300-700 p-2">
-					<div class="flex items-center gap-2">
+				<section class="rounded-[var(--radius-base)] border border-surface-300-700">
+					<div
+						class={`flex items-center gap-2 bg-surface-600 pr-2 text-white hover:bg-surface-700 ${expandedOutputIndex === outputIndex ? 'rounded-t-[var(--radius-base)]' : 'rounded-[var(--radius-base)]'}`}
+					>
 						<button
-							class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-base)] px-2 py-2 text-left hover:preset-filled-surface-500"
+							class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-base)] px-2 py-2 text-left"
 							type="button"
 							aria-expanded={expandedOutputIndex === outputIndex}
 							onclick={() => (expandedOutputIndex = expandedOutputIndex === outputIndex ? null : outputIndex)}
@@ -424,11 +432,11 @@ $effect(() => {
 							title="Remove controller"
 							onclick={() => removeOutput(outputIndex)}
 						>
-							<CircleXIcon />
+							<Trash2Icon />
 						</button>
 					</div>
 					{#if expandedOutputIndex === outputIndex}
-						<div class="space-y-4 pt-4">
+						<div class="space-y-4 p-4">
 							{#if output.output === 'rgb5050'}
 								<div class="grid grid-cols-3 gap-4">
 									{#each [
@@ -492,181 +500,213 @@ $effect(() => {
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.txGpio`]}</small>
 										{/if}
 									</label>
-									<div class="flex items-center gap-2">
-										<span class="label-text">Fixtures</span>
+									<div class="flex items-center justify-between gap-2">
+										<span class="label-text flex items-center gap-2 font-semibold"
+											><LayersIcon class="size-4 text-primary-500" />Fixtures</span
+										>
 										<button
-											class="btn btn-icon-sm !border-0 !bg-transparent !p-0"
+											class="btn btn-sm add-action !px-2 !py-0 text-xs"
 											type="button"
 											disabled={busy || output.fixtures.length >= 16}
 											aria-label="Add fixture"
-											title="Add fixture"
 											onclick={() => addFixture(outputIndex)}
 										>
-											<CirclePlusIcon />
+											<PlusIcon class="size-3.5" aria-hidden="true" />Add
 										</button>
 									</div>
-									{#each output.fixtures as fixture, fixtureIndex (fixtureIndex)}
-										<section class="space-y-3 rounded-container-token border border-surface-300-700 p-2">
-											<div class="flex items-center gap-2">
-												<button
-													class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-base)] px-2 py-2 text-left font-medium hover:preset-filled-surface-500"
-													type="button"
-													aria-expanded={selectedFixtureIndexes[outputIndex] === fixtureIndex}
-													onclick={() =>
-														(selectedFixtureIndexes = {
-															...selectedFixtureIndexes,
-															[outputIndex]: selectedFixtureIndexes[outputIndex] === fixtureIndex ? null : fixtureIndex
-														})}
-												>
-													<ChevronDownIcon class={selectedFixtureIndexes[outputIndex] === fixtureIndex ? undefined : '-rotate-90'} />
-													<span class="min-w-0 truncate">Fixture {fixtureIndex + 1}: {fixture.type || 'Custom fixture'}</span>
-												</button>
-												<button
-													class="btn btn-icon-sm !border-0 !bg-transparent !p-0 text-error-500 hover:!bg-transparent hover:text-error-400"
-													type="button"
-													disabled={busy}
-													aria-label={`Remove fixture ${fixtureIndex + 1}`}
-													title="Remove fixture"
-													onclick={() => removeFixture(outputIndex, fixtureIndex)}
-												>
-													<CircleXIcon />
-												</button>
-											</div>
-											{#if selectedFixtureIndexes[outputIndex] === fixtureIndex}
-												<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_7rem]">
-													<label class="label">
-														<span class="label-text">Fixture type</span>
-														<input
-															class="input"
-															list={`fixture-types-${outputIndex}`}
-															value={fixtureTypeSearch ?? fixture.type}
-															placeholder={fixtureTypeSearch !== null ? fixture.type : undefined}
-															disabled={busy}
-															aria-invalid={!!errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}
-															onfocus={() => (fixtureTypeSearch = '')}
-															onblur={() => (fixtureTypeSearch = null)}
-															oninput={(event) => {
-																fixtureTypeSearch = event.currentTarget.value;
-																updateFixture(outputIndex, fixtureIndex, { type: fixtureTypeSearch });
-															}}
-														>
-														<datalist id={`fixture-types-${outputIndex}`}>
-															{#each fixtureTypes as fixtureType (fixtureType.type)}
-																<option value={fixtureType.type}></option>
-															{/each}
-														</datalist>
-														{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}
-															<small class="text-error-600-400">{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}</small>
-														{/if}
-													</label>
-													<label class="label">
-														<span class="label-text">Start channel</span>
-														<input
-															class="input"
-															type="number"
-															min="1"
-															max="128"
-															value={fixture.startChannel}
-															disabled={busy}
-															aria-invalid={!!errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}
-															oninput={(event) =>
-																updateFixture(outputIndex, fixtureIndex, {
-																	startChannel: getMaximumBoundedInputValue(event.currentTarget, 128)
+									{#if output.fixtures.length > 0}
+										<div class="space-y-3">
+											{#each output.fixtures as fixture, fixtureIndex (fixtureIndex)}
+												<section class="rounded-[var(--radius-base)] border border-surface-300-700">
+													<div
+														class={`flex items-center gap-2 bg-surface-600 pr-2 text-white hover:bg-surface-700 ${selectedFixtureIndexes[outputIndex] === fixtureIndex ? 'rounded-t-[var(--radius-base)]' : 'rounded-[var(--radius-base)]'}`}
+													>
+														<button
+															class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-base)] px-2 py-2 text-left font-medium"
+															type="button"
+															aria-expanded={selectedFixtureIndexes[outputIndex] === fixtureIndex}
+															onclick={() =>
+																(selectedFixtureIndexes = {
+																	...selectedFixtureIndexes,
+																	[outputIndex]: selectedFixtureIndexes[outputIndex] === fixtureIndex ? null : fixtureIndex
 																})}
 														>
-														{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}
-															<small class="text-error-600-400"
-																>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}</small
-															>
-														{/if}
-													</label>
-												</div>
-												<div class="space-y-2">
-													<div class="flex items-center gap-2">
-														<span class="label-text">Channel mappings</span>
-														<button
-															class="btn btn-icon-sm !border-0 !bg-transparent !p-0"
-															type="button"
-															disabled={busy || fixture.coloring.length >= 32}
-															aria-label="Add channel"
-															title="Add channel"
-															onclick={() => addChannel(outputIndex, fixtureIndex)}
-														>
-															<CirclePlusIcon />
+															<ChevronDownIcon class={selectedFixtureIndexes[outputIndex] === fixtureIndex ? undefined : '-rotate-90'} />
+															<span class="min-w-0 truncate">Fixture {fixtureIndex + 1}: {fixture.type || 'Custom fixture'}</span>
 														</button>
-														<span class="ml-auto" aria-hidden="true"></span>
-														{#if fixtureDiffersFromPreset(fixture)}
-															<small class="text-warning-600-400">Preset channels differ from this fixture.</small>
-														{/if}
 														<button
-															class="btn btn-sm preset-filled-surface-500 text-xs"
+															class="btn btn-icon-sm !border-0 !bg-transparent !p-0 text-error-500 hover:!bg-transparent hover:text-error-400"
 															type="button"
-															disabled={busy || !getFixtureType(fixture.type)}
-															onclick={() => (presetConfirmation = { outputIndex, fixtureIndex })}
+															disabled={busy}
+															aria-label={`Remove fixture ${fixtureIndex + 1}`}
+															title="Remove fixture"
+															onclick={() => removeFixture(outputIndex, fixtureIndex)}
 														>
-															Load preset channels
+															<Trash2Icon />
 														</button>
 													</div>
-													{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}
-														<small class="text-error-600-400">{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}</small>
-													{/if}
-													{#each fixture.coloring as coloring, channelIndex (channelIndex)}
-														<div class="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-3">
-															<span class="pt-2 text-sm">#{fixture.startChannel + channelIndex}</span>
-															<div class="flex min-w-0 gap-2">
-																<select
-																	class="select min-w-0 flex-1"
-																	value={typeof coloring === 'number' ? 'custom' : coloring}
-																	disabled={busy}
-																	onchange={(event) => updateColoring(outputIndex, fixtureIndex, channelIndex, event.currentTarget.value)}
-																>
-																	{#each DMX_SPECIAL_CHANNELS as channel (channel)}
-																		<option value={channel}>{channel}</option>
-																	{/each}
-																	<option value="custom">Custom</option>
-																</select>
-																{#if typeof coloring === 'number'}
+													{#if selectedFixtureIndexes[outputIndex] === fixtureIndex}
+														<div class="space-y-3 p-4">
+															<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_7rem]">
+																<label class="label">
+																	<span class="label-text">Fixture type</span>
 																	<input
-																		class="input !w-20"
-																		type="number"
-																		min="0"
-																		max="255"
-																		value={coloring}
+																		class="input"
+																		list={`fixture-types-${outputIndex}`}
+																		value={fixtureTypeSearch ?? fixture.type}
+																		placeholder={fixtureTypeSearch !== null ? fixture.type : undefined}
 																		disabled={busy}
+																		aria-invalid={!!errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}
+																		onfocus={() => (fixtureTypeSearch = '')}
+																		onclick={(event) => {
+																			if (event.currentTarget.value === fixture.type && getFixtureType(fixture.type)) {
+																				fixtureTypeSearch = '';
+																				event.currentTarget.value = '';
+																			}
+																		}}
+																		onblur={() => (fixtureTypeSearch = null)}
+																		oninput={(event) => {
+																			fixtureTypeSearch = event.currentTarget.value;
+																			updateFixture(outputIndex, fixtureIndex, { type: fixtureTypeSearch });
+																		}}
+																		onchange={(event) => {
+																			const preset = getFixtureType(event.currentTarget.value);
+																			if (preset) {
+																				fixtureTypeSearch = preset.type;
+																				updateFixture(outputIndex, fixtureIndex, { type: preset.type, coloring: [...preset.coloring] });
+																			}
+																		}}
+																	>
+																	<datalist id={`fixture-types-${outputIndex}`}>
+																		{#each fixtureTypes as fixtureType (fixtureType.type)}
+																			<option value={fixtureType.type}></option>
+																		{/each}
+																	</datalist>
+																	{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}
+																		<small class="text-error-600-400"
+																			>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.type`]}</small
+																		>
+																	{/if}
+																</label>
+																<label class="label">
+																	<span class="label-text">Start channel</span>
+																	<input
+																		class="input"
+																		type="number"
+																		min="1"
+																		max="128"
+																		value={fixture.startChannel}
+																		disabled={busy}
+																		aria-invalid={!!errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}
 																		oninput={(event) =>
-																			updateCustomColoring(
-																				outputIndex,
-																				fixtureIndex,
-																				channelIndex,
-																				getMaximumBoundedInputValue(event.currentTarget, 255)
-																			)}
+																			updateFixture(outputIndex, fixtureIndex, {
+																				startChannel: getMaximumBoundedInputValue(event.currentTarget, 128)
+																			})}
+																	>
+																	{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}
+																		<small class="text-error-600-400"
+																			>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.startChannel`]}</small
+																		>
+																	{/if}
+																</label>
+															</div>
+															<div class="space-y-2">
+																<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 md:grid-cols-[minmax(0,1fr)_7rem]">
+																	<div class="flex flex-wrap items-center gap-2">
+																		<span class="label-text flex items-center gap-2 font-semibold"
+																			><SlidersHorizontalIcon class="size-4 text-primary-500" />Channel mappings</span
+																		>
+																		<span class="ml-auto" aria-hidden="true"></span>
+																		<button
+																			class="btn btn-sm outline-action !px-2 !py-0 text-xs"
+																			type="button"
+																			disabled={busy || !fixtureDiffersFromPreset(fixture)}
+																			onclick={() => (presetConfirmation = { outputIndex, fixtureIndex })}
+																		>
+																			<RefreshCwIcon />
+																			Load preset channels
+																		</button>
+																	</div>
+																	<button
+																		class="btn btn-sm add-action justify-self-end !px-2 !py-0 text-xs"
+																		type="button"
+																		disabled={busy || fixture.coloring.length >= 32}
+																		aria-label="Add channel mapping"
+																		onclick={() => addChannel(outputIndex, fixtureIndex)}
+																	>
+																		<PlusIcon class="size-3.5" aria-hidden="true" />Add
+																	</button>
+																</div>
+																{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}
+																	<small class="text-error-600-400"
+																		>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring`]}</small
 																	>
 																{/if}
+																{#each fixture.coloring as coloring, channelIndex (channelIndex)}
+																	<div class="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3">
+																		<span class="text-center text-sm font-medium text-surface-600-400"
+																			>#{fixture.startChannel + channelIndex}</span
+																		>
+																		<div class="flex min-w-0 gap-2">
+																			<select
+																				class="select min-w-0 flex-1"
+																				value={typeof coloring === 'number' ? 'custom' : coloring}
+																				disabled={busy}
+																				onchange={(event) =>
+																					updateColoring(outputIndex, fixtureIndex, channelIndex, event.currentTarget.value)}
+																			>
+																				{#each DMX_SPECIAL_CHANNELS as channel (channel)}
+																					<option value={channel}>{channel}</option>
+																				{/each}
+																				<option value="custom">Custom</option>
+																			</select>
+																			{#if typeof coloring === 'number'}
+																				<input
+																					class="input !w-20"
+																					type="number"
+																					min="0"
+																					max="255"
+																					value={coloring}
+																					disabled={busy}
+																					oninput={(event) =>
+																						updateCustomColoring(
+																							outputIndex,
+																							fixtureIndex,
+																							channelIndex,
+																							getMaximumBoundedInputValue(event.currentTarget, 255)
+																						)}
+																				>
+																			{/if}
+																		</div>
+																		<button
+																			class="btn btn-icon-sm self-center !border-0 !bg-transparent !p-0 text-error-500 hover:!bg-transparent hover:text-error-400"
+																			type="button"
+																			disabled={busy || fixture.coloring.length === 1}
+																			aria-label={`Remove channel ${fixture.startChannel + channelIndex}`}
+																			title="Remove channel"
+																			onclick={() => removeChannel(outputIndex, fixtureIndex, channelIndex)}
+																		>
+																			<Trash2Icon />
+																		</button>
+																	</div>
+																	{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring.${channelIndex}`]}
+																		<small class="ml-12 block text-error-600-400"
+																			>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring.${channelIndex}`]}</small
+																		>
+																	{/if}
+																{/each}
 															</div>
-															<button
-																class="btn btn-icon-sm !border-0 !bg-transparent !p-0 text-error-500 hover:!bg-transparent hover:text-error-400"
-																type="button"
-																disabled={busy || fixture.coloring.length === 1}
-																aria-label={`Remove channel ${fixture.startChannel + channelIndex}`}
-																title="Remove channel"
-																onclick={() => removeChannel(outputIndex, fixtureIndex, channelIndex)}
-															>
-																<CircleXIcon />
-															</button>
 														</div>
-														{#if errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring.${channelIndex}`]}
-															<small class="ml-12 block text-error-600-400"
-																>{errors[`outputs.${outputIndex}.fixtures.${fixtureIndex}.coloring.${channelIndex}`]}</small
-															>
-														{/if}
-													{/each}
-												</div>
-											{/if}
-										</section>
-									{/each}
+													{/if}
+												</section>
+											{/each}
+										</div>
+									{:else}
+										<p class="text-sm text-surface-600-400">No fixtures are configured.</p>
+									{/if}
 								</div>
 							{:else}
-								<div class="grid gap-4 sm:grid-cols-2">
+								<div class="grid grid-cols-3 gap-4">
 									<label class="label">
 										<span class="label-text">Data GPIO</span>
 										<input
@@ -700,23 +740,36 @@ $effect(() => {
 											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.ledCount`]}</small>
 										{/if}
 									</label>
-									<label class="label">
-										<span class="label-text">Mirror GPIO</span>
-										<input
-											class="input"
-											type="number"
-											min={GPIO_MIN}
-											max={gpio.count - 1}
-											value={output.mirrorGpio}
-											disabled={busy}
-											aria-invalid={!!errors[`outputs.${outputIndex}.mirrorGpio`]}
-											oninput={(event) =>
-												updateWs281x(outputIndex, { mirrorGpio: getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1) })}
-										>
-										{#if errors[`outputs.${outputIndex}.mirrorGpio`]}
-											<small class="text-error-600-400">{errors[`outputs.${outputIndex}.mirrorGpio`]}</small>
-										{/if}
-									</label>
+									<div>
+										<div class="label">
+											<div class="flex items-center gap-2">
+												<input
+													class="checkbox size-3"
+													type="checkbox"
+													checked={output.mirrorGpio !== undefined}
+													disabled={busy}
+													aria-label="Enable mirror GPIO"
+													onchange={(event) => updateWs281x(outputIndex, { mirrorGpio: event.currentTarget.checked ? 0 : undefined })}
+												>
+												<label class="label-text" for={`mirror-gpio-${outputIndex}`}>Mirror GPIO</label>
+											</div>
+											<input
+												id={`mirror-gpio-${outputIndex}`}
+												class="input"
+												type="number"
+												min={GPIO_MIN}
+												max={gpio.count - 1}
+												value={output.mirrorGpio ?? ''}
+												disabled={busy || output.mirrorGpio === undefined}
+												aria-invalid={!!errors[`outputs.${outputIndex}.mirrorGpio`]}
+												oninput={(event) =>
+													updateWs281x(outputIndex, { mirrorGpio: getMaximumBoundedInputValue(event.currentTarget, gpio.count - 1) })}
+											>
+											{#if errors[`outputs.${outputIndex}.mirrorGpio`]}
+												<small class="text-error-600-400">{errors[`outputs.${outputIndex}.mirrorGpio`]}</small>
+											{/if}
+										</div>
+									</div>
 								</div>
 							{/if}
 						</div>
@@ -727,19 +780,30 @@ $effect(() => {
 				<p class="text-sm text-surface-600-400">No lighting outputs are configured.</p>
 			{/if}
 			{#if draft.length < 2}
-				<div class="flex items-center gap-2">
-					<span class="label-text">Add controller</span>
-					<button class="btn preset-filled-surface-500" type="button" disabled={busy} onclick={() => addOutput('rgb5050')}>RGB5050</button>
-					<button class="btn preset-filled-surface-500" type="button" disabled={busy || hasDmxOutput()} onclick={() => addOutput('dmx')}>
-						DMX
+				<div class="flex flex-wrap items-center gap-2">
+					<button class="btn btn-sm add-action !px-2 !py-1 text-xs" type="button" disabled={busy} onclick={() => addOutput('rgb5050')}>
+						<PlusIcon class="size-3.5" aria-hidden="true" />Add RGB5050
 					</button>
-					<button class="btn preset-filled-surface-500" type="button" disabled={busy} onclick={() => addOutput('ws281x')}>WS281x</button>
+					<button
+						class="btn btn-sm add-action !px-2 !py-1 text-xs"
+						type="button"
+						disabled={busy || hasDmxOutput()}
+						onclick={() => addOutput('dmx')}
+					>
+						<PlusIcon class="size-3.5" aria-hidden="true" />Add DMX
+					</button>
+					<button class="btn btn-sm add-action !px-2 !py-1 text-xs" type="button" disabled={busy} onclick={() => addOutput('ws281x')}>
+						<PlusIcon class="size-3.5" aria-hidden="true" />Add WS281x
+					</button>
 				</div>
 			{/if}
 		</div>
 		<footer class="form-actions">
 			<small class="mr-auto self-end">Firmware validates board-specific and reserved GPIO pins.</small>
-			<button class="btn preset-filled-primary-500" type="button" disabled={busy || !isDirty} onclick={requestApply}>Save</button>
+			<button class="btn preset-filled-primary-500" type="button" disabled={busy || !isDirty} onclick={requestApply}>
+				<SaveIcon />
+				Save
+			</button>
 		</footer>
 	{/if}
 </form>
@@ -747,6 +811,7 @@ $effect(() => {
 {#if confirming}
 	<ConfirmationDialog
 		title="Save lighting configuration"
+		icon="save"
 		summary={summary()}
 		busy={saving}
 		busyLabel="Saving lighting configuration…"
@@ -763,6 +828,7 @@ $effect(() => {
 {:else if discardConfirmation === 'leave'}
 	<ConfirmationDialog
 		title="Discard lighting configuration changes"
+		icon="discard"
 		summary="Your changes have not been saved. Discard them and leave this page?"
 		oncancel={keepChanges}
 		onconfirm={discardChanges}
@@ -770,6 +836,7 @@ $effect(() => {
 {:else if discardConfirmation === 'reload'}
 	<ConfirmationDialog
 		title="Discard lighting configuration changes"
+		icon="discard"
 		summary="Your changes have not been saved. Discard them and reload the configuration?"
 		oncancel={keepChanges}
 		onconfirm={discardChanges}

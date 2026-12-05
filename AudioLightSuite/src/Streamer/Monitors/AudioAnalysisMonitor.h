@@ -6,7 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
-struct SPECTROGRAM_STATE;
+typedef struct _SPECTROGRAM_STATE SPECTROGRAM_STATE;
 
 class CAudioAnalysisMonitor : public CBaseMonitor
 {

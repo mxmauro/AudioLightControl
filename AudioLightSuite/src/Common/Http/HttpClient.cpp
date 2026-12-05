@@ -7,18 +7,19 @@
 
 #pragma comment(lib, "winhttp.lib")
 
-#define STATE_MASK_WAITING_FOR_WS_INIT         0x0001
+#define STATE_MASK_WAITING_FOR_WS_INIT 0x0001
 #define STATE_MASK_WS_CLOSE_OR_ERROR_CB_CALLED 0x0002
-#define STATE_MASK_SOCKET_CLOSE_CALLED         0x0004
-#define STATE_MASK_CLEANUP_IN_PROGRESS         0x0008
+#define STATE_MASK_SOCKET_CLOSE_CALLED 0x0004
+#define STATE_MASK_CLEANUP_IN_PROGRESS 0x0008
 
 #define WS_KEEPALIVE_TIME_MS 15000
 
-#define CURRENT_MESSAGE_TYPE_NONE   0
-#define CURRENT_MESSAGE_TYPE_TEXT   1
+#define CURRENT_MESSAGE_TYPE_NONE 0
+#define CURRENT_MESSAGE_TYPE_TEXT 1
 #define CURRENT_MESSAGE_TYPE_BINARY 2
 
 #define MAX_FREE_DATA_BUFFERS 16
+#define MAX_WEBSOCKET_MESSAGE_SIZE (1024 * 1024)
 
 #define HRESULT_FROM_LASTERROR() HRESULT_FROM_WIN32(::GetLastError())
 
@@ -111,7 +112,7 @@ CHttpClient::~CHttpClient() noexcept
     WaitForCleanupCompletion();
 }
 
-CHttpClient& CHttpClient::operator=(_Inout_ CHttpClient &&other) noexcept
+CHttpClient &CHttpClient::operator=(_Inout_ CHttpClient &&other) noexcept
 {
     if (this != &other)
     {
@@ -284,8 +285,7 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
 
         // Create session
         m_hSession = ::WinHttpOpen((!strAgentHeader.empty()) ? strAgentHeader.c_str() : szDefaultUserAgentW,
-                                 WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
-                                 WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+                                   WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
         if (!m_hSession)
         {
             hRes = HRESULT_FROM_LASTERROR();
@@ -295,7 +295,7 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
         // Set callback, context and other options
         if (::WinHttpSetStatusCallback(m_hSession, CHttpClient::StaticAsyncCallback,
                                        WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_CLOSE_CONNECTION |
-                                       WINHTTP_CALLBACK_FLAG_HANDLES,
+                                           WINHTTP_CALLBACK_FLAG_HANDLES,
                                        0) == WINHTTP_INVALID_STATUS_CALLBACK)
         {
             hRes = HRESULT_FROM_LASTERROR();
@@ -400,12 +400,10 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
         }
 
         // Open request
-        m_hRequest = ::WinHttpOpenRequest(m_hConnect,
-                                        ((sRequestParams.szMethodW && sRequestParams.szMethodW[0] != 0)
-                                         ? sRequestParams.szMethodW : L"GET"),
-                                        strPath.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                        ((aAcceptPtrs.size() > 0) ? aAcceptPtrs.data() : WINHTTP_DEFAULT_ACCEPT_TYPES),
-                                        (bIsHttps ? WINHTTP_FLAG_SECURE : 0));
+        m_hRequest = ::WinHttpOpenRequest(
+            m_hConnect, ((sRequestParams.szMethodW && sRequestParams.szMethodW[0] != 0) ? sRequestParams.szMethodW : L"GET"),
+            strPath.c_str(), nullptr, WINHTTP_NO_REFERER, ((aAcceptPtrs.size() > 0) ? aAcceptPtrs.data() : WINHTTP_DEFAULT_ACCEPT_TYPES),
+            (bIsHttps ? WINHTTP_FLAG_SECURE : 0));
         if (!m_hRequest)
         {
             hRes = HRESULT_FROM_LASTERROR();
@@ -474,22 +472,22 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
         switch (::WaitForMultipleObjects(sRequestParams.hAbortEvent ? 2 : 1, hEvents, FALSE,
                                          (sRequestParams.dwTimeoutMs != 0) ? sRequestParams.dwTimeoutMs : INFINITE))
         {
-            case WAIT_OBJECT_0:
-                // Get error
-                hRes = _InterlockedRead(&m_hrReadLastError);
-                break;
+        case WAIT_OBJECT_0:
+            // Get error
+            hRes = _InterlockedRead(&m_hrReadLastError);
+            break;
 
-            case WAIT_OBJECT_0 + 1:
-                hRes = HRESULT_FROM_WIN32(ERROR_CANCELLED);
-                break;
+        case WAIT_OBJECT_0 + 1:
+            hRes = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+            break;
 
-            case WAIT_TIMEOUT:
-                hRes = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-                break;
+        case WAIT_TIMEOUT:
+            hRes = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            break;
 
-            default:
-                hRes = E_UNEXPECTED;
-                break;
+        default:
+            hRes = E_UNEXPECTED;
+            break;
         }
 
         // Complete upgrade if websocket
@@ -511,8 +509,7 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
             }
         }
 
-done:
-        ;
+    done:;
     }
 
     // Do not cleanup on a successful websocket upgrade
@@ -638,11 +635,11 @@ HRESULT CHttpClient::WsInitiate() noexcept
 
 // Done
 done:
-if (FAILED(hRes))
-{
-    Cleanup(FALSE);
-}
-return hRes;
+    if (FAILED(hRes))
+    {
+        Cleanup(FALSE);
+    }
+    return hRes;
 }
 
 HRESULT CHttpClient::WsSend(_In_ LPCVOID lpData, _In_ SIZE_T nDataLen, _In_ BOOL bAsText) noexcept
@@ -661,10 +658,9 @@ HRESULT CHttpClient::WsSend(_In_ LPCVOID lpData, _In_ SIZE_T nDataLen, _In_ BOOL
     }
 
     // Send message
-    hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketSend(m_hWebSocket,
-                                                        (bAsText) ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE
-                                                        : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
-                                                        const_cast<LPVOID>(lpData), (DWORD)nDataLen));
+    hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketSend(
+        m_hWebSocket, (bAsText) ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
+        const_cast<LPVOID>(lpData), (DWORD)nDataLen));
     // Done
     return hRes;
 }
@@ -783,7 +779,7 @@ BOOL CHttpClient::Cleanup(_In_ BOOL bLeaveResponse) noexcept
     {
         ::WinHttpCloseHandle(m_hSession);
         m_hSession = nullptr;
-        //XXX
+        // XXX
     }
     if (m_hRequestCompletedEvent)
     {
@@ -836,9 +832,8 @@ VOID CHttpClient::WaitForCleanupCompletion() noexcept
     }
 }
 
-VOID CALLBACK CHttpClient::StaticAsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD_PTR dwContext,
-                                               _In_ DWORD dwInternetStatus, _In_ LPVOID lpvStatusInformation,
-                                               _In_ DWORD dwStatusInformationLength) noexcept
+VOID CALLBACK CHttpClient::StaticAsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD_PTR dwContext, _In_ DWORD dwInternetStatus,
+                                               _In_ LPVOID lpvStatusInformation, _In_ DWORD dwStatusInformationLength) noexcept
 {
     CHttpClient *lpThis = reinterpret_cast<CHttpClient *>(dwContext);
     DelayedCallCallback_t sDcc;
@@ -897,98 +892,97 @@ VOID CHttpClient::AsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD dwInternetS
 
     switch (dwInternetStatus)
     {
-        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-            if (!::WinHttpReceiveResponse(m_hRequest, nullptr))
-            {
-                CompleteRequest(HRESULT_FROM_LASTERROR());
-                break;
-            }
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        if (!::WinHttpReceiveResponse(m_hRequest, nullptr))
+        {
+            CompleteRequest(HRESULT_FROM_LASTERROR());
             break;
+        }
+        break;
 
-        case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
-            hRes = OnResponseHeadersAvailable();
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        hRes = OnResponseHeadersAvailable();
+        if (FAILED(hRes))
+        {
+            CompleteRequest(hRes);
+            break;
+        }
+        if (!::WinHttpQueryDataAvailable(m_hRequest, nullptr))
+        {
+            CompleteRequest(HRESULT_FROM_LASTERROR());
+            break;
+        }
+        break;
+
+    case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+        if (*((LPDWORD)lpvStatusInformation) > 0)
+        {
+            OnResponseDataAvailable(*((LPDWORD)lpvStatusInformation));
+        }
+        else
+        {
+            // End of data
+            CompleteRequest(S_OK); // Signal completion
+        }
+        break;
+
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+        if (m_hWebSocket)
+        {
+            OnWsReadComplete(reinterpret_cast<WINHTTP_WEB_SOCKET_STATUS *>(lpvStatusInformation), lpDcc);
+        }
+        else
+        {
+            hRes = OnResponseDataRead((DWORD)dwStatusInformationLength);
+            if (SUCCEEDED(hRes))
+            {
+                // Continue reading
+                if (!::WinHttpQueryDataAvailable(m_hRequest, nullptr))
+                {
+                    hRes = HRESULT_FROM_LASTERROR();
+                }
+            }
             if (FAILED(hRes))
             {
                 CompleteRequest(hRes);
+            }
+        }
+        break;
+
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+    {
+        LPWINHTTP_ASYNC_RESULT lpAsyncResult = reinterpret_cast<LPWINHTTP_ASYNC_RESULT>(lpvStatusInformation);
+
+        hRes = HRESULT_FROM_WIN32(lpAsyncResult->dwError);
+
+        if (m_hWebSocket)
+        {
+            WINHTTP_WEB_SOCKET_ASYNC_RESULT *lpWsAsyncResult;
+
+            lpWsAsyncResult = reinterpret_cast<WINHTTP_WEB_SOCKET_ASYNC_RESULT *>(lpvStatusInformation);
+            switch (lpWsAsyncResult->Operation)
+            {
+            case WINHTTP_WEB_SOCKET_SEND_OPERATION:
+                OnWsError(hRes, FALSE, lpDcc);
                 break;
-            }
-            if (!::WinHttpQueryDataAvailable(m_hRequest, nullptr))
-            {
-                CompleteRequest(HRESULT_FROM_LASTERROR());
+
+            case WINHTTP_WEB_SOCKET_RECEIVE_OPERATION:
+                OnWsError(hRes, TRUE, lpDcc);
                 break;
+
+                // case WINHTTP_WEB_SOCKET_CLOSE_OPERATION: // Not used
             }
-            break;
+        }
+        else
+        {
+            CompleteRequest(hRes); // Signal completion
+        }
+    }
+    break;
 
-        case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
-            if (*((LPDWORD)lpvStatusInformation) > 0)
-            {
-                OnResponseDataAvailable(*((LPDWORD)lpvStatusInformation));
-            }
-            else
-            {
-                // End of data
-                CompleteRequest(S_OK); // Signal completion
-            }
-            break;
-
-        case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
-            if (m_hWebSocket)
-            {
-                OnWsReadComplete(reinterpret_cast<WINHTTP_WEB_SOCKET_STATUS *>(lpvStatusInformation), lpDcc);
-            }
-            else
-            {
-                hRes = OnResponseDataRead((DWORD)dwStatusInformationLength);
-                if (SUCCEEDED(hRes))
-                {
-                    // Continue reading
-                    if (!::WinHttpQueryDataAvailable(m_hRequest, nullptr))
-                    {
-                        hRes = HRESULT_FROM_LASTERROR();
-                    }
-                }
-                if (FAILED(hRes))
-                {
-                    CompleteRequest(hRes);
-                }
-            }
-            break;
-
-        case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
-            {
-                LPWINHTTP_ASYNC_RESULT lpAsyncResult = reinterpret_cast<LPWINHTTP_ASYNC_RESULT>(lpvStatusInformation);
-
-                hRes = HRESULT_FROM_WIN32(lpAsyncResult->dwError);
-
-                if (m_hWebSocket)
-                {
-                    WINHTTP_WEB_SOCKET_ASYNC_RESULT *lpWsAsyncResult;
-
-                    lpWsAsyncResult = reinterpret_cast<WINHTTP_WEB_SOCKET_ASYNC_RESULT *>(lpvStatusInformation);
-                    switch (lpWsAsyncResult->Operation)
-                    {
-                        case WINHTTP_WEB_SOCKET_SEND_OPERATION:
-                            OnWsError(hRes, FALSE, lpDcc);
-                            break;
-
-                        case WINHTTP_WEB_SOCKET_RECEIVE_OPERATION:
-                            OnWsError(hRes, TRUE, lpDcc);
-                            break;
-
-                        // case WINHTTP_WEB_SOCKET_CLOSE_OPERATION: // Not used
-                    }
-                }
-                else
-                {
-                    CompleteRequest(hRes); // Signal completion
-                }
-            }
-            break;
-
-        case WINHTTP_CALLBACK_STATUS_CONNECTION_CLOSED:
-            hRes = S_OK;
-            break;
-
+    case WINHTTP_CALLBACK_STATUS_CONNECTION_CLOSED:
+        hRes = S_OK;
+        break;
     }
 }
 
@@ -1012,8 +1006,8 @@ HRESULT CHttpClient::OnResponseHeadersAvailable() noexcept
     // Get all headers
     hRes = S_OK;
     dwSize = 0;
-    if (!::WinHttpQueryHeaders(m_hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, nullptr,
-                               &dwSize, WINHTTP_NO_HEADER_INDEX))
+    if (!::WinHttpQueryHeaders(m_hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &dwSize,
+                               WINHTTP_NO_HEADER_INDEX))
     {
         hRes = HRESULT_FROM_LASTERROR();
         if (hRes == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER))
@@ -1026,8 +1020,8 @@ HRESULT CHttpClient::OnResponseHeadersAvailable() noexcept
             });
             if (SUCCEEDED(hRes))
             {
-                if (::WinHttpQueryHeaders(m_hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
-                                          strRawHeaders.data(), &dwSize, WINHTTP_NO_HEADER_INDEX))
+                if (::WinHttpQueryHeaders(m_hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, strRawHeaders.data(),
+                                          &dwSize, WINHTTP_NO_HEADER_INDEX))
                 {
                     hRes = TranslateToHresult([&]()
                     {
@@ -1097,28 +1091,27 @@ VOID CHttpClient::OnWsReadComplete(_In_ WINHTTP_WEB_SOCKET_STATUS *lpWsStatus, _
 
     switch (lpWsStatus->eBufferType)
     {
-        case WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE:
-        case WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE:
-        case WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE:
-        case WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE:
-            hRes = OnWsIncomingMessage(lpWsStatus, lpDcc);
-            break;
+    case WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE:
+    case WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE:
+    case WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE:
+    case WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE:
+        hRes = OnWsIncomingMessage(lpWsStatus, lpDcc);
+        break;
 
-        case WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE:
-            OnWsIncomingClose(lpWsStatus, lpDcc);
-            hRes = S_OK;
-            break;
+    case WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE:
+        OnWsIncomingClose(lpWsStatus, lpDcc);
+        hRes = S_OK;
+        break;
 
-        default:
-            hRes = E_UNEXPECTED;
-            break;
+    default:
+        hRes = E_UNEXPECTED;
+        break;
     }
 
     if (SUCCEEDED(hRes))
     {
 #pragma warning(suppress : 6387)
-        hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketReceive(m_hWebSocket, m_aRxBuffer.data(), (DWORD)m_aRxBuffer.size(), nullptr,
-                                                            nullptr));
+        hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketReceive(m_hWebSocket, m_aRxBuffer.data(), (DWORD)m_aRxBuffer.size(), nullptr, nullptr));
     }
 
     // Done
@@ -1166,10 +1159,15 @@ HRESULT CHttpClient::OnWsIncomingMessage(_In_ WINHTTP_WEB_SOCKET_STATUS *lpWsSta
     // Add buffer
     if (lpWsStatus->dwBytesTransferred > 0)
     {
+        if (lpWsStatus->dwBytesTransferred > m_aRxBuffer.size() ||
+            lpWsStatus->dwBytesTransferred > MAX_WEBSOCKET_MESSAGE_SIZE - m_aCurrentWsRxMsg.size())
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+        }
         hRes = TranslateToHresult([&]()
         {
             m_aCurrentWsRxMsg.insert(m_aCurrentWsRxMsg.end(), m_aRxBuffer.begin(),
-                                   m_aRxBuffer.begin() + (SIZE_T)(lpWsStatus->dwBytesTransferred));
+                                     m_aRxBuffer.begin() + (SIZE_T)(lpWsStatus->dwBytesTransferred));
         });
         if (FAILED(hRes))
         {
@@ -1208,8 +1206,8 @@ VOID CHttpClient::OnWsIncomingClose(_In_ WINHTTP_WEB_SOCKET_STATUS *lpWsStatus, 
 
     nCloseCode = 0;
     dwReasonBytes = 0;
-    hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketQueryCloseStatus(m_hWebSocket, &nCloseCode, szReasonA, MAX_CLOSE_REASON_LEN,
-                                                                 &dwReasonBytes));
+    hRes =
+        HRESULT_FROM_WIN32(::WinHttpWebSocketQueryCloseStatus(m_hWebSocket, &nCloseCode, szReasonA, MAX_CLOSE_REASON_LEN, &dwReasonBytes));
     if (SUCCEEDED(hRes))
     {
         dwReasonBytes /= sizeof(CHAR);
@@ -1426,18 +1424,14 @@ static void TrimSpacesAndNewLines(_Inout_ std::wstring &s)
         return;
     }
 
-    s.assign(s.begin() + static_cast<std::ptrdiff_t>(b),
-             s.begin() + static_cast<std::ptrdiff_t>(e));
+    s.assign(s.begin() + static_cast<std::ptrdiff_t>(b), s.begin() + static_cast<std::ptrdiff_t>(e));
 }
 
 static bool IsValidHeaderNameChar(_In_ wchar_t ch) noexcept
 {
     // Conservative "token" subset: ALPHA / DIGIT / '-' (commonly safe for custom headers).
     // (You can broaden this to full RFC tchar if you need.)
-    return (ch >= L'a' && ch <= L'z') ||
-           (ch >= L'A' && ch <= L'Z') ||
-           (ch >= L'0' && ch <= L'9') ||
-           (ch == L'-');
+    return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') || (ch >= L'0' && ch <= L'9') || (ch == L'-');
 }
 
 static bool IsValidHeaderName(_In_ const std::wstring &name) noexcept
@@ -1476,8 +1470,8 @@ static bool IsValidHeaderValue(_In_ const std::wstring &value) noexcept
     return true;
 }
 
-static HRESULT ParseUrl(_In_z_ LPCWSTR szUrlW, _Out_ std::wstring &strHostname, _Out_ std::wstring &strPath,
-                        _Out_ INTERNET_PORT &nPort, _Out_ BOOL &bIsHttps, _Out_ BOOL &bIsWebSocket) noexcept
+static HRESULT ParseUrl(_In_z_ LPCWSTR szUrlW, _Out_ std::wstring &strHostname, _Out_ std::wstring &strPath, _Out_ INTERNET_PORT &nPort,
+                        _Out_ BOOL &bIsHttps, _Out_ BOOL &bIsWebSocket) noexcept
 {
     URL_COMPONENTS sUrlComp = { 0 };
     wchar_t szHostnameW[256] = { 0 };
@@ -1551,7 +1545,7 @@ static HRESULT ParseUrl(_In_z_ LPCWSTR szUrlW, _Out_ std::wstring &strHostname, 
 
 static HRESULT GetOsVersion(_Out_ LPOSVERSIONINFOW lpOsviW)
 {
-    typedef LONG (WINAPI *lpfnRtlGetVersion)(_Out_ LPOSVERSIONINFOW lpOSVersionInfo);
+    typedef LONG(WINAPI * lpfnRtlGetVersion)(_Out_ LPOSVERSIONINFOW lpOSVersionInfo);
     static LPVOID volatile _fnRtlGetVersion = nullptr;
     lpfnRtlGetVersion fnRtlGetVersion;
     LONG nNtStatus;

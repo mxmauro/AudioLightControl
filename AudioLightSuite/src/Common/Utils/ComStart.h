@@ -11,9 +11,9 @@
 class CComStart
 {
 public:
-    CComStart() noexcept
+    explicit CComStart(_In_ DWORD dwCoInit = COINIT_MULTITHREADED) noexcept
     {
-        m_hRes = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        m_hRes = ::CoInitializeEx(nullptr, dwCoInit);
     }
 
     CComStart(_In_ const CComStart &) = delete;

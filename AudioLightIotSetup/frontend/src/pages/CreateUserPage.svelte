@@ -1,12 +1,14 @@
 <script lang="ts">
 import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+import PlusIcon from '@lucide/svelte/icons/plus';
 import RectangleEllipsisIcon from '@lucide/svelte/icons/rectangle-ellipsis';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import UserPlusIcon from '@lucide/svelte/icons/user-plus';
 import { Client } from '@mxmauro/iot-comm.js';
 import KeyPairGeneratorDialog from '../components/KeyPairGeneratorDialog.svelte';
-import { decodeBase64Key } from '../lib/session';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import { decodeBase64Key } from '../core/session';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 let { client, onnotice }: { client: Client; onnotice: (notice: Notice) => void } = $props();
 let name = $state('');
@@ -66,7 +68,9 @@ const useGeneratedKeyPair = (key: string): void => {
 
 <form class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4" onsubmit={preventSubmit}>
 	<header>
-		<h1 class="text-base font-semibold text-primary-600-400">Create user</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<UserPlusIcon class="shrink-0 text-primary-500" />Create user
+		</h1>
 	</header>
 	<hr class="border-primary-600-400">
 	<div class="space-y-2">
@@ -157,7 +161,10 @@ const useGeneratedKeyPair = (key: string): void => {
 		{#if busy}
 			<span class="mr-auto flex items-center gap-2 text-sm" role="status"><RefreshCwIcon class="spin-360" />Creating user…</span>
 		{/if}
-		<button class="btn preset-filled-primary-500" type="button" disabled={busy} onclick={() => void submit()}>Create user</button>
+		<button class="btn preset-filled-primary-500" type="button" disabled={busy} onclick={() => void submit()}>
+			<PlusIcon />
+			Create user
+		</button>
 	</footer>
 </form>
 {#if generatingKeyPair}

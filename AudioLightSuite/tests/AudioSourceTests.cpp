@@ -1,0 +1,271 @@
+#include "..\src\Streamer\Audio\AudioSourcePanel.h"
+#include <mmsystem.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+
+#pragma comment(lib, "Winmm.lib")
+
+using Source = CAudioSourcePanel::Source;
+using Kind = CAudioSourcePanel::Kind;
+using Status = CAudioSourcePanel::Status;
+
+static void Check(_In_ bool bCondition, _In_z_ const char *szMessage);
+static bool WaitFor(_Inout_ CAudioSourcePanel &cPanel, _In_ Kind eKind, _In_ Status eStatus, _In_ DWORD dwTimeout);
+static Status WaitForResult(_Inout_ CAudioSourcePanel &cPanel, _In_ Kind eKind, _In_ DWORD dwTimeout);
+
+// -----------------------------------------------------------------------------
+
+int wmain(_In_ int argc, _In_reads_(argc) wchar_t **)
+{
+    if (argc > 1)
+    {
+        Sleep(5000);
+        return 0;
+    }
+    {
+        std::atomic<int> nDepth{ 0 }, nOverlaps{ 0 }, nCalls{ 0 }, nInvalidSilence{ 0 };
+        CAudioSourcePanel cPanel(
+            [&](_In_reads_(ulCount) const float *lpfSamples, _In_ UINT32 ulCount, _In_ UINT64 ullPosition, _In_ UINT64 ullQpc)
+            {
+                if (nDepth.fetch_add(1) != 0)
+                {
+                    nOverlaps++;
+                }
+                if (ullPosition == 0 && ullQpc == 0)
+                {
+                    if (ulCount != 480)
+                    {
+                        nInvalidSilence++;
+                    }
+                    for (UINT32 i = 0; i < ulCount; i++)
+                    {
+                        if (lpfSamples[i] != 0.0f)
+                        {
+                            nInvalidSilence++;
+                            break;
+                        }
+                    }
+                }
+                nCalls++;
+                Sleep(1);
+                nDepth--;
+            });
+        WAVEFORMATEX sFormat{};
+        HWAVEOUT hOutput = nullptr;
+        Source sMissing;
+        Source sLoopback;
+        Status eLoopbackResult;
+        std::vector<Source> vecSources;
+        Source sSelected;
+        Status eSnapshotStatus;
+        std::vector<Source>::iterator itInput;
+        wchar_t szExecutableW[MAX_PATH]{};
+        std::wstring strCommandW;
+        STARTUPINFOW sStartup{};
+        PROCESS_INFORMATION sChild{};
+        FILETIME sCreation{}, sExitTime{}, sKernel{}, sUser{};
+        ULONGLONG ullCreationTime;
+        Source sProcess;
+        Status eProcessResult;
+        int nStoppedCalls;
+
+        Check(SUCCEEDED(cPanel.Start()), "source controller start failed");
+        Sleep(300);
+        Check(nCalls.load() >= 10 && nInvalidSilence.load() == 0, "startup silence is missing or malformed");
+        Check(WaitFor(cPanel, Kind::None, Status::None, 500), "startup unexpectedly selected a source");
+
+        sFormat.wFormatTag = WAVE_FORMAT_PCM;
+        sFormat.nChannels = 1;
+        sFormat.nSamplesPerSec = 48000;
+        sFormat.wBitsPerSample = 16;
+        sFormat.nBlockAlign = 2;
+        sFormat.nAvgBytesPerSec = sFormat.nSamplesPerSec * sFormat.nBlockAlign;
+        if (waveOutOpen(&hOutput, WAVE_MAPPER, &sFormat, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR)
+        {
+            std::vector<short> vecPcm(48000 * 6);
+            WAVEHDR sHeader{};
+            ULONGLONG ullDeadline;
+
+            sHeader.lpData = reinterpret_cast<LPSTR>(vecPcm.data());
+            sHeader.dwBufferLength = static_cast<DWORD>(vecPcm.size() * sizeof(short));
+            Check(waveOutPrepareHeader(hOutput, &sHeader, sizeof(sHeader)) == MMSYSERR_NOERROR, "audio test buffer preparation failed");
+            Check(waveOutWrite(hOutput, &sHeader, sizeof(sHeader)) == MMSYSERR_NOERROR, "audio test playback failed");
+            ullDeadline = GetTickCount64() + 2500;
+            while (GetTickCount64() < ullDeadline)
+            {
+                std::vector<Source> vecAvailable;
+                Source sSelected;
+                Status eStatus;
+                Check(SUCCEEDED(cPanel.GetSnapshot(vecAvailable, sSelected, eStatus)), "session discovery snapshot failed");
+                Check(std::none_of(vecAvailable.begin(), vecAvailable.end(),
+                                   [](_In_ const Source &s)
+                                   {
+                                       return s.eKind == Kind::Process && s.dwPid == GetCurrentProcessId();
+                                   }),
+                      "own playback session appeared in the source list");
+                Sleep(50);
+            }
+            Check(waveOutReset(hOutput) == MMSYSERR_NOERROR, "audio test playback did not stop");
+            Check(waveOutUnprepareHeader(hOutput, &sHeader, sizeof(sHeader)) == MMSYSERR_NOERROR, "audio test buffer release failed");
+            Check(waveOutClose(hOutput) == MMSYSERR_NOERROR, "audio test output close failed");
+            std::puts("Own playback session excluded");
+        }
+        else
+        {
+            std::puts("Session discovery: no playable output endpoint");
+        }
+
+        sMissing = { Kind::Input, 0, 0, L"not-an-endpoint", L"Missing input" };
+        Check(SUCCEEDED(cPanel.Select(sMissing)), "input selection failed");
+        Check(WaitFor(cPanel, Kind::Input, Status::Unavailable, 5000), "disconnected input was not retained as unavailable");
+        Check(SUCCEEDED(cPanel.Select(sMissing)), "input retry failed");
+        Check(WaitFor(cPanel, Kind::Input, Status::Unavailable, 5000), "input retry changed unavailable state");
+        sLoopback = { Kind::Loopback, 0, 0, L"", L"Global loopback" };
+        Check(SUCCEEDED(cPanel.Select(sLoopback)), "loopback selection failed");
+        eLoopbackResult = WaitForResult(cPanel, Kind::Loopback, 5000);
+        Check(eLoopbackResult != Status::None, "loopback switch did not finish");
+        std::printf("Global loopback: %s\n", eLoopbackResult == Status::Active ? "active" : "failed");
+        Check(SUCCEEDED(cPanel.GetSnapshot(vecSources, sSelected, eSnapshotStatus)), "discovery snapshot failed");
+        itInput = std::find_if(vecSources.begin(), vecSources.end(),
+                                  [](_In_ const Source &sSource)
+                                  {
+                                      return sSource.eKind == Kind::Input;
+                                  });
+        if (itInput != vecSources.end())
+        {
+            Status eInputResult;
+
+            Check(SUCCEEDED(cPanel.Select(*itInput)), "discovered input selection failed");
+            eInputResult = WaitForResult(cPanel, Kind::Input, 5000);
+            Check(eInputResult != Status::None, "input switch did not finish");
+            std::printf("Input capture: %s\n", eInputResult == Status::Active ? "active" : "failed");
+            if (eInputResult == Status::Failed)
+            {
+                HRESULT hCom;
+                HRESULT hRes;
+                CAudioCapture cProbe;
+                CAudioCapture::Config sConfig{};
+
+                hCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                sConfig.bInputCapture = TRUE;
+                sConfig.szInputEndpointIdW = itInput->strIdW.c_str();
+                sConfig.OnAudioDataCallback = [](_In_reads_(ulCount) const float *, _In_ UINT32 ulCount, _In_ UINT64, _In_ UINT64)
+                {
+                };
+                sConfig.OnErrorCallback = [](_In_ HRESULT)
+                {
+                };
+                hRes = cProbe.Initialize(sConfig);
+                std::printf("Input initialization HRESULT: 0x%08lx\n", static_cast<unsigned long>(hRes));
+                cProbe.Finalize();
+                if (SUCCEEDED(hCom))
+                {
+                    CoUninitialize();
+                }
+            }
+        }
+        else
+        {
+            std::puts("Input capture: no input endpoint available");
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            Check(SUCCEEDED(cPanel.Select(sLoopback)), "loopback selection failed");
+            Sleep(20);
+            Check(SUCCEEDED(cPanel.Select(sMissing)), "switch to input failed");
+            Sleep(20);
+        }
+        Check(WaitFor(cPanel, Kind::Input, Status::Unavailable, 3000), "last switch did not settle");
+
+        Check(GetModuleFileNameW(nullptr, szExecutableW, MAX_PATH) != 0, "test executable path unavailable");
+        strCommandW = L"\"" + std::wstring(szExecutableW) + L"\" --child";
+        sStartup.cb = sizeof(sStartup);
+        Check(CreateProcessW(szExecutableW, strCommandW.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &sStartup,
+                             &sChild) != FALSE,
+              "could not launch process lifetime test");
+        Check(GetProcessTimes(sChild.hProcess, &sCreation, &sExitTime, &sKernel, &sUser) != FALSE, "child creation time unavailable");
+        ullCreationTime = (static_cast<ULONGLONG>(sCreation.dwHighDateTime) << 32) | sCreation.dwLowDateTime;
+        sProcess = { Kind::Process, sChild.dwProcessId, ullCreationTime, L"", L"Test process" };
+        Check(SUCCEEDED(cPanel.Select(sProcess)), "process selection failed");
+        eProcessResult = WaitForResult(cPanel, Kind::Process, 4000);
+        Check(eProcessResult != Status::None, "process switch did not finish");
+        std::printf("Process capture: %s\n", eProcessResult == Status::Active ? "active" : "failed");
+        Check(WaitForSingleObject(sChild.hProcess, 6000) == WAIT_OBJECT_0, "child did not exit");
+        CloseHandle(sChild.hThread);
+        CloseHandle(sChild.hProcess);
+        Check(WaitFor(cPanel, Kind::None, Status::None, 18000), "selection was not cleared after process exit");
+        cPanel.Stop();
+        nStoppedCalls = nCalls.load();
+        Sleep(50);
+        Check(nCalls.load() == nStoppedCalls, "audio callbacks continued after stop");
+        Check(nOverlaps.load() == 0, "real and simulated callbacks overlapped");
+        std::puts("Audio source controller tests passed");
+        return 0;
+    }
+}
+
+// -----------------------------------------------------------------------------
+
+static void Check(_In_ bool bCondition, _In_z_ const char *szMessage)
+{
+    if (!bCondition)
+    {
+        std::fprintf(stderr, "%s\n", szMessage);
+        std::exit(1);
+    }
+}
+
+static bool WaitFor(_Inout_ CAudioSourcePanel &cPanel, _In_ Kind eKind, _In_ Status eStatus, _In_ DWORD dwTimeout)
+{
+    std::vector<Source> vecSources;
+    Source sSelected;
+    Status eCurrent;
+    const ULONGLONG ullDeadline = GetTickCount64() + dwTimeout;
+
+    while (GetTickCount64() < ullDeadline)
+    {
+        std::vector<Source> vecSources;
+        Source sSelected;
+        Status eCurrent;
+        Check(SUCCEEDED(cPanel.GetSnapshot(vecSources, sSelected, eCurrent)), "snapshot failed");
+        if (sSelected.eKind == eKind && eCurrent == eStatus)
+        {
+            return true;
+        }
+        Sleep(10);
+    }
+    if (SUCCEEDED(cPanel.GetSnapshot(vecSources, sSelected, eCurrent)))
+    {
+        std::fprintf(stderr, "state timeout: expected %d/%d, got %d/%d\n", static_cast<int>(eKind), static_cast<int>(eStatus),
+                     static_cast<int>(sSelected.eKind), static_cast<int>(eCurrent));
+    }
+    return false;
+}
+
+static Status WaitForResult(_Inout_ CAudioSourcePanel &cPanel, _In_ Kind eKind, _In_ DWORD dwTimeout)
+{
+    std::vector<Source> vecSources;
+    Source sSelected;
+    Status eCurrent;
+    const ULONGLONG ullDeadline = GetTickCount64() + dwTimeout;
+
+    while (GetTickCount64() < ullDeadline)
+    {
+        std::vector<Source> vecSources;
+        Source sSelected;
+        Status eCurrent;
+        Check(SUCCEEDED(cPanel.GetSnapshot(vecSources, sSelected, eCurrent)), "snapshot failed");
+        if (sSelected.eKind == eKind && (eCurrent == Status::Active || eCurrent == Status::Failed))
+        {
+            return eCurrent;
+        }
+        Sleep(10);
+    }
+    if (SUCCEEDED(cPanel.GetSnapshot(vecSources, sSelected, eCurrent)))
+    {
+        std::fprintf(stderr, "switch timeout: selected kind=%d status=%d\n", static_cast<int>(sSelected.eKind), static_cast<int>(eCurrent));
+    }
+    return Status::None;
+}

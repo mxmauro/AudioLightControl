@@ -1,7 +1,9 @@
 <script lang="ts">
+import Trash2Icon from '@lucide/svelte/icons/trash-2';
+import UserMinusIcon from '@lucide/svelte/icons/user-minus';
 import type { Client } from '@mxmauro/iot-comm.js';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 let { client, onnotice }: { client: Client; onnotice: (notice: Notice) => void } = $props();
 let name = $state('');
@@ -40,7 +42,9 @@ const confirmDelete = async (): Promise<void> => {
 
 <form class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4" onsubmit={preventSubmit}>
 	<header>
-		<h1 class="text-base font-semibold text-primary-600-400">Delete user</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<UserMinusIcon class="shrink-0 text-primary-500" />Delete user
+		</h1>
 	</header>
 	<hr class="border-primary-600-400">
 	<div class="space-y-2">
@@ -53,7 +57,7 @@ const confirmDelete = async (): Promise<void> => {
 		>
 	</div>
 	<footer class="form-actions">
-		<button class="btn preset-filled-error-500" type="button" disabled={busy} onclick={requestDelete}>Delete user</button>
+		<button class="btn preset-filled-error-500" type="button" disabled={busy} onclick={requestDelete}><Trash2Icon /> Delete user</button>
 	</footer>
 </form>
 {#if confirming}

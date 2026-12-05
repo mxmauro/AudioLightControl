@@ -2,7 +2,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include "..\AppConfig.h"
+#include "..\Config\AppConfig.h"
 #include "..\Processors\BaseAudioProcessor.h"
 #include "Audio\AudioAnalysis.h"
 #include "ThirdParty\nlohmann_json\json.hpp"
@@ -157,98 +157,108 @@ public:
 
     BOOL HasRGBStripColors() const noexcept override
     {
-        return !lpSharedProcessor || lpSharedProcessor->HasRGBColor() || lpSharedProcessor->HasRGBStripColors();
+        return !m_lpSharedProcessor || m_lpSharedProcessor->HasRGBColor() || m_lpSharedProcessor->HasRGBStripColors() ||
+               (m_eType == EffectTrebleStrobe && m_aParameters[ParamColor].bPresent);
     }
 
     VOID GetRGBStripColors(_Out_writes_(nColorCount) LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept override
     {
-        if (lpsColors && nColorCount == vecColors.size())
+        if (lpsColors && nColorCount == m_vecColors.size())
         {
-            memcpy(lpsColors, vecColors.data(), nColorCount * sizeof(*lpsColors));
+            memcpy(lpsColors, m_vecColors.data(), nColorCount * sizeof(*lpsColors));
         }
     }
 
     BOOL HasWhiteColor() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasWhiteColor();
+        if (m_eType == EffectTrebleStrobe && m_aParameters[ParamColor].bPresent)
+        {
+            const RGB &sColor = m_aParameters[ParamColor].sColor.sColor;
+
+            if (sColor.uRed != USHRT_MAX || sColor.uGreen != USHRT_MAX || sColor.uBlue != USHRT_MAX)
+            {
+                return FALSE;
+            }
+        }
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasWhiteColor();
     }
 
     USHORT GetWhiteColor() const noexcept override
     {
-        return lpSharedProcessor ? lpSharedProcessor->GetWhiteColor() : 0;
+        return m_lpSharedProcessor ? m_lpSharedProcessor->GetWhiteColor() : 0;
     }
 
     BOOL HasUVColor() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasUVColor();
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasUVColor();
     }
 
     USHORT GetUVColor() const noexcept override
     {
-        return lpSharedProcessor ? lpSharedProcessor->GetUVColor() : 0;
+        return m_lpSharedProcessor ? m_lpSharedProcessor->GetUVColor() : 0;
     }
 
     BOOL HasDimmer() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasDimmer();
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasDimmer();
     }
 
     USHORT GetDimmer() const noexcept override
     {
-        return lpSharedProcessor ? lpSharedProcessor->GetDimmer() : 0;
+        return m_lpSharedProcessor ? m_lpSharedProcessor->GetDimmer() : 0;
     }
 
     BOOL HasPan() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasPan();
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasPan();
     }
 
     SHORT GetPan() const noexcept override
     {
-        return lpSharedProcessor ? lpSharedProcessor->GetPan() : 0;
+        return m_lpSharedProcessor ? m_lpSharedProcessor->GetPan() : 0;
     }
 
     BOOL HasTilt() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasTilt();
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasTilt();
     }
 
     SHORT GetTilt() const noexcept override
     {
-        return lpSharedProcessor ? lpSharedProcessor->GetTilt() : 0;
+        return m_lpSharedProcessor ? m_lpSharedProcessor->GetTilt() : 0;
     }
 
     BOOL HasStrobe() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->HasStrobe();
+        return m_lpSharedProcessor && m_lpSharedProcessor->HasStrobe();
     }
 
     BOOL GetStrobe() const noexcept override
     {
-        return lpSharedProcessor && lpSharedProcessor->GetStrobe();
+        return m_lpSharedProcessor && m_lpSharedProcessor->GetStrobe();
     }
 
     float GetNumber(_In_ Parameter eParameter, _In_ float fDefault, _In_ float fMinimum, _In_ float fMaximum) const noexcept;
     CBaseAudioProcessor::RGB ParseColor(_In_ Parameter eParameter, _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept;
     CBaseAudioProcessor::RGB GetPaletteColor(_In_ Parameter eParameter, _In_ float fPosition,
-                                            _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept;
+                                             _In_ const CBaseAudioProcessor::RGB &sDefault) const noexcept;
 
 public:
-    std::string strId;
-    Effect eType{ EffectSpectrumColor };
-    BOOL bAudioDriven{ FALSE };
+    std::string m_strId;
+    Effect m_eType{ EffectSpectrumColor };
+    BOOL m_bAudioDriven{ FALSE };
 
-    CachedParameter aParameters[ParamCount];
+    CachedParameter m_aParameters[ParamCount];
 
-    float aNumberValues[NumberCount]{};
-    IAudioEffectOutput *lpSharedProcessor{ nullptr };
-    std::vector<RGB> vecColors;
-    float fElapsedSec{ 0.0f };
-    float fStateA{ 0.0f };
-    float fStateB{ 0.0f };
-    float fStateC{ 0.0f };
-    BOOL bPreviousOnset{ FALSE };
-    UINT32 ulRandom{ 1 };
+    float m_aNumberValues[NumberCount]{};
+    IAudioEffectOutput *m_lpSharedProcessor{ nullptr };
+    std::vector<RGB> m_vecColors;
+    float m_fElapsedSec{ 0.0f };
+    float m_fStateA{ 0.0f };
+    float m_fStateB{ 0.0f };
+    float m_fStateC{ 0.0f };
+    BOOL m_bPreviousOnset{ FALSE };
+    UINT32 m_ulRandom{ 1 };
 };
 
 // -----------------------------------------------------------------------------

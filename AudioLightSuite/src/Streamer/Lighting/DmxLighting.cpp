@@ -63,7 +63,7 @@ VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
     BYTE uRed = 0, uGreen = 0, uBlue = 0;
 
     {
-        CRwMutex::CAutoSharedLock lockFixtures(m_cResolvedFixturesRwMutex);
+        CRwMutex::CAutoExclusiveLock lockFixtures(m_cResolvedFixturesRwMutex);
 
         for (const ResolvedFixture_t &sFixture : m_vecResolvedFixtures)
         {
@@ -117,11 +117,21 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNo
     BOOL aUsedChannels[DMX_UNIVERSE_SIZE]{};
     SIZE_T nDeviceFixture = 0;
     SIZE_T nConfigFixture = 0;
+    HRESULT hRes;
 
-    auto Fail = [&](LPCWSTR szReason) -> HRESULT
+    auto Fail = [&](_In_z_ LPCWSTR szReason) -> HRESULT
     {
         wcsncpy_s(szReasonW, nReasonLen, szReason, _TRUNCATE);
         return E_INVALIDARG;
+    };
+
+    auto FailAllocation = [&](_In_ HRESULT hFailure) -> HRESULT
+    {
+        if (hFailure == E_OUTOFMEMORY)
+        {
+            wcsncpy_s(szReasonW, nReasonLen, L"Not enough memory to validate DMX fixtures", _TRUNCATE);
+        }
+        return hFailure;
     };
 
     if (sLighting.eType != CAudioLightNodeClient::LightingTypeDmx)
@@ -133,229 +143,256 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNo
         return Fail(L"Device has no DMX fixtures");
     }
 
-    try
+    // Merge named fixtures supplied by the device with explicitly mapped custom fixtures from the application.
+    hRes = TranslateToHresult([&]()
     {
-        // Merge named fixtures supplied by the device with explicitly mapped custom fixtures from the application.
         vecResolvedFixtures.reserve(m_vecConfigFixtures.size());
-
-        for (const CConfig::DmxFixture &sConfigFixture : m_vecConfigFixtures)
-        {
-            ResolvedFixture_t sFixture;
-            BOOL bHasDimmer, bHasDimmerFine;
-            BOOL bHasRed, bHasRedFine, bHasGreen, bHasGreenFine, bHasBlue, bHasBlueFine, bHasWhite, bHasWhiteFine;
-            BOOL bHasUV, bHasUVFine;
-            BOOL bHasPan, bHasPanFine, bHasTilt, bHasTiltFine;
-
-            sFixture.cEffectDirector = std::make_shared<CLightingEffectDirector>();
-            if (FAILED(sFixture.cEffectDirector->Initialize(sConfigFixture.sEffects, m_cAudioProcessors, 0,
-                                                            static_cast<ULONGLONG>(nConfigFixture + 1))))
-            {
-                return Fail(L"Unable to initialize configured effects");
-            }
-            nConfigFixture++;
-            if (sConfigFixture.bCustom != FALSE)
-            {
-                sFixture.nStartChannel = sConfigFixture.nStartChannel;
-                sFixture.vecChannelMappings = sConfigFixture.vecChannelMappings;
-            }
-            else
-            {
-                const CAudioLightNodeClient::LightingDmxFixture_t *lpDeviceFixture;
-                WCHAR szDeviceTypeW[33];
-                int iDeviceTypeLen;
-                SIZE_T nBegin = 0, nEnd;
-
-                if (nDeviceFixture >= sLighting.vecFixtures.size())
-                {
-                    return Fail(L"Application has more named fixtures than the device");
-                }
-                lpDeviceFixture = &sLighting.vecFixtures[nDeviceFixture];
-
-                // Validate device fixture type
-                iDeviceTypeLen = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, lpDeviceFixture->strFixtureType.data(),
-                                                       static_cast<int>(lpDeviceFixture->strFixtureType.size()), szDeviceTypeW, 32);
-                if (iDeviceTypeLen <= 0)
-                {
-                    return Fail(L"Device fixture type is invalid UTF-8");
-                }
-
-                // Automatic fixtures retain device order and channel layout while bypassing the configured type check.
-                if (sConfigFixture.bAutomatic == FALSE)
-                {
-                    szDeviceTypeW[iDeviceTypeLen] = 0;
-                    nEnd = static_cast<SIZE_T>(iDeviceTypeLen);
-                    while (nBegin < nEnd && iswspace(szDeviceTypeW[nBegin]))
-                    {
-                        nBegin++;
-                    }
-                    while (nEnd > nBegin && iswspace(szDeviceTypeW[nEnd - 1]))
-                    {
-                        nEnd--;
-                    }
-                    if (::CompareStringOrdinal(sConfigFixture.strType.data(), static_cast<int>(sConfigFixture.strType.size()),
-                        szDeviceTypeW + nBegin, static_cast<int>(nEnd - nBegin), TRUE) != CSTR_EQUAL)
-                    {
-                        return Fail(L"Fixture types do not match the device order");
-                    }
-                }
-
-                sFixture.nStartChannel = lpDeviceFixture->nStartChannel;
-                sFixture.vecChannelMappings = lpDeviceFixture->vecColoringEntries;
-                nDeviceFixture++;
-            }
-
-            if (sFixture.nStartChannel == 0 || sFixture.vecChannelMappings.empty() ||
-                sFixture.nStartChannel + sFixture.vecChannelMappings.size() - 1 > DMX_UNIVERSE_SIZE)
-            {
-                return Fail(L"Fixture channels are outside the DMX universe");
-            }
-
-            bHasDimmer = bHasDimmerFine = FALSE;
-            bHasRed = bHasRedFine = bHasGreen = bHasGreenFine = bHasBlue = bHasBlueFine = bHasWhite = bHasWhiteFine = FALSE;
-            bHasUV = bHasUVFine = FALSE;
-            bHasPan = bHasPanFine = bHasTilt = bHasTiltFine = FALSE;
-
-            for (USHORT nMapping : sFixture.vecChannelMappings)
-            {
-                // Cache semantic mappings and their fine-channel pairs in a single validation pass.
-                switch (nMapping)
-                {
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
-                        sFixture.bHasDimmerMapping = TRUE;
-                        bHasDimmer = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
-                        sFixture.bHasDimmerMapping = TRUE;
-                        bHasDimmerFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasRed = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasRedFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasGreen = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasGreenFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasBlue = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
-                        sFixture.bHasRgbMapping = TRUE;
-                        bHasBlueFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
-                        sFixture.bHasWhiteMapping = TRUE;
-                        bHasWhite = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
-                        sFixture.bHasWhiteMapping = TRUE;
-                        bHasWhiteFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
-                        sFixture.bHasUVMapping = TRUE;
-                        bHasUV = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
-                        sFixture.bHasUVMapping = TRUE;
-                        bHasUVFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
-                        sFixture.bHasPanMapping = TRUE;
-                        bHasPan = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
-                        sFixture.bHasPanMapping = TRUE;
-                        bHasPanFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
-                        sFixture.bHasTiltMapping = TRUE;
-                        bHasTilt = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
-                        sFixture.bHasTiltMapping = TRUE;
-                        bHasTiltFine = TRUE;
-                        break;
-
-                    case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
-                        sFixture.bHasStrobeMapping = TRUE;
-                        break;
-                }
-            }
-
-            if (bHasDimmerFine != FALSE && bHasDimmer == FALSE)
-            {
-                return Fail(L"The Dimmer fine channel requires the Dimmer coarse channel");
-            }
-            if (bHasRedFine != FALSE && bHasRed == FALSE)
-            {
-                return Fail(L"The Red fine channel requires the Red coarse channel");
-            }
-            if (bHasGreenFine != FALSE && bHasGreen == FALSE)
-            {
-                return Fail(L"The Green fine channel requires the Green coarse channel");
-            }
-            if (bHasBlueFine != FALSE && bHasBlue == FALSE)
-            {
-                return Fail(L"The Blue fine channel requires the Blue coarse channel");
-            }
-            if (bHasWhiteFine != FALSE && bHasWhite == FALSE)
-            {
-                return Fail(L"The White fine channel requires the White coarse channel");
-            }
-            if (bHasUVFine != FALSE && bHasUV == FALSE)
-            {
-                return Fail(L"The UV fine channel requires the UV coarse channel");
-            }
-            if (bHasPanFine != FALSE && bHasPan == FALSE)
-            {
-                return Fail(L"The Pan fine channel requires the Pan coarse channel");
-            }
-            if (bHasTiltFine != FALSE && bHasTilt == FALSE)
-            {
-                return Fail(L"The Tilt fine channel requires the Tilt coarse channel");
-            }
-            
-            for (SIZE_T nChannelOffset = 0; nChannelOffset < sFixture.vecChannelMappings.size(); nChannelOffset++)
-            {
-                SIZE_T nUniverseOffset = sFixture.nStartChannel - 1 + nChannelOffset;
-
-                if (aUsedChannels[nUniverseOffset] != FALSE)
-                {
-                    return Fail(L"DMX fixture channels overlap");
-                }
-                aUsedChannels[nUniverseOffset] = TRUE;
-            }
-            vecResolvedFixtures.push_back(std::move(sFixture));
-        }
-    }
-    catch (const std::bad_alloc &)
+    });
+    if (FAILED(hRes))
     {
-        wcsncpy_s(szReasonW, nReasonLen, L"Not enough memory to validate DMX fixtures", _TRUNCATE);
-        return E_OUTOFMEMORY;
+        return FailAllocation(hRes);
+    }
+
+    for (const CConfig::DmxFixture &sConfigFixture : m_vecConfigFixtures)
+    {
+        ResolvedFixture_t sFixture;
+        BOOL bHasDimmer, bHasDimmerFine;
+        BOOL bHasRed, bHasRedFine, bHasGreen, bHasGreenFine, bHasBlue, bHasBlueFine, bHasWhite, bHasWhiteFine;
+        BOOL bHasUV, bHasUVFine;
+        BOOL bHasPan, bHasPanFine, bHasTilt, bHasTiltFine;
+
+        hRes = TranslateToHresult([&]()
+        {
+            sFixture.cEffectDirector = std::make_shared<CLightingEffectDirector>();
+        });
+        if (FAILED(hRes))
+        {
+            return FailAllocation(hRes);
+        }
+        if (FAILED(sFixture.cEffectDirector->Initialize(sConfigFixture.sEffects, m_cAudioProcessors, 0,
+                                                        static_cast<ULONGLONG>(nConfigFixture + 1))))
+        {
+            return Fail(L"Unable to initialize configured effects");
+        }
+        nConfigFixture++;
+        if (sConfigFixture.bCustom != FALSE)
+        {
+            sFixture.nStartChannel = sConfigFixture.nStartChannel;
+            hRes = TranslateToHresult([&]()
+            {
+                sFixture.vecChannelMappings = sConfigFixture.vecChannelMappings;
+            });
+            if (FAILED(hRes))
+            {
+                return FailAllocation(hRes);
+            }
+        }
+        else
+        {
+            const CAudioLightNodeClient::LightingDmxFixture_t *lpDeviceFixture;
+            WCHAR szDeviceTypeW[33];
+            int iDeviceTypeLen;
+            SIZE_T nBegin = 0, nEnd;
+
+            if (nDeviceFixture >= sLighting.vecFixtures.size())
+            {
+                return Fail(L"Application has more named fixtures than the device");
+            }
+            lpDeviceFixture = &sLighting.vecFixtures[nDeviceFixture];
+
+            // Validate device fixture type
+            iDeviceTypeLen = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, lpDeviceFixture->strFixtureType.data(),
+                                                   static_cast<int>(lpDeviceFixture->strFixtureType.size()), szDeviceTypeW, 32);
+            if (iDeviceTypeLen <= 0)
+            {
+                return Fail(L"Device fixture type is invalid UTF-8");
+            }
+
+            // Automatic fixtures retain device order and channel layout while bypassing the configured type check.
+            if (sConfigFixture.bAutomatic == FALSE)
+            {
+                szDeviceTypeW[iDeviceTypeLen] = 0;
+                nEnd = static_cast<SIZE_T>(iDeviceTypeLen);
+                while (nBegin < nEnd && iswspace(szDeviceTypeW[nBegin]))
+                {
+                    nBegin++;
+                }
+                while (nEnd > nBegin && iswspace(szDeviceTypeW[nEnd - 1]))
+                {
+                    nEnd--;
+                }
+                if (::CompareStringOrdinal(sConfigFixture.strType.data(), static_cast<int>(sConfigFixture.strType.size()),
+                                           szDeviceTypeW + nBegin, static_cast<int>(nEnd - nBegin), TRUE) != CSTR_EQUAL)
+                {
+                    return Fail(L"Fixture types do not match the device order");
+                }
+            }
+
+            sFixture.nStartChannel = lpDeviceFixture->nStartChannel;
+            hRes = TranslateToHresult([&]()
+            {
+                sFixture.vecChannelMappings = lpDeviceFixture->vecColoringEntries;
+            });
+            if (FAILED(hRes))
+            {
+                return FailAllocation(hRes);
+            }
+            nDeviceFixture++;
+        }
+
+        if (sFixture.nStartChannel == 0 || sFixture.vecChannelMappings.empty() ||
+            sFixture.nStartChannel + sFixture.vecChannelMappings.size() - 1 > DMX_UNIVERSE_SIZE)
+        {
+            return Fail(L"Fixture channels are outside the DMX universe");
+        }
+
+        bHasDimmer = bHasDimmerFine = FALSE;
+        bHasRed = bHasRedFine = bHasGreen = bHasGreenFine = bHasBlue = bHasBlueFine = bHasWhite = bHasWhiteFine = FALSE;
+        bHasUV = bHasUVFine = FALSE;
+        bHasPan = bHasPanFine = bHasTilt = bHasTiltFine = FALSE;
+
+        for (USHORT nMapping : sFixture.vecChannelMappings)
+        {
+            // Cache semantic mappings and their fine-channel pairs in a single validation pass.
+            switch (nMapping)
+            {
+            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
+                sFixture.bHasDimmerMapping = TRUE;
+                bHasDimmer = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
+                sFixture.bHasDimmerMapping = TRUE;
+                bHasDimmerFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasRed = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasRedFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasGreen = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasGreenFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasBlue = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
+                sFixture.bHasRgbMapping = TRUE;
+                bHasBlueFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
+                sFixture.bHasWhiteMapping = TRUE;
+                bHasWhite = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
+                sFixture.bHasWhiteMapping = TRUE;
+                bHasWhiteFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
+                sFixture.bHasUVMapping = TRUE;
+                bHasUV = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
+                sFixture.bHasUVMapping = TRUE;
+                bHasUVFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
+                sFixture.bHasPanMapping = TRUE;
+                bHasPan = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
+                sFixture.bHasPanMapping = TRUE;
+                bHasPanFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
+                sFixture.bHasTiltMapping = TRUE;
+                bHasTilt = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
+                sFixture.bHasTiltMapping = TRUE;
+                bHasTiltFine = TRUE;
+                break;
+
+            case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
+                sFixture.bHasStrobeMapping = TRUE;
+                break;
+            }
+        }
+
+        if (bHasDimmerFine != FALSE && bHasDimmer == FALSE)
+        {
+            return Fail(L"The Dimmer fine channel requires the Dimmer coarse channel");
+        }
+        if (bHasRedFine != FALSE && bHasRed == FALSE)
+        {
+            return Fail(L"The Red fine channel requires the Red coarse channel");
+        }
+        if (bHasGreenFine != FALSE && bHasGreen == FALSE)
+        {
+            return Fail(L"The Green fine channel requires the Green coarse channel");
+        }
+        if (bHasBlueFine != FALSE && bHasBlue == FALSE)
+        {
+            return Fail(L"The Blue fine channel requires the Blue coarse channel");
+        }
+        if (bHasWhiteFine != FALSE && bHasWhite == FALSE)
+        {
+            return Fail(L"The White fine channel requires the White coarse channel");
+        }
+        if (bHasUVFine != FALSE && bHasUV == FALSE)
+        {
+            return Fail(L"The UV fine channel requires the UV coarse channel");
+        }
+        if (bHasPanFine != FALSE && bHasPan == FALSE)
+        {
+            return Fail(L"The Pan fine channel requires the Pan coarse channel");
+        }
+        if (bHasTiltFine != FALSE && bHasTilt == FALSE)
+        {
+            return Fail(L"The Tilt fine channel requires the Tilt coarse channel");
+        }
+
+        for (SIZE_T nChannelOffset = 0; nChannelOffset < sFixture.vecChannelMappings.size(); nChannelOffset++)
+        {
+            SIZE_T nUniverseOffset = sFixture.nStartChannel - 1 + nChannelOffset;
+
+            if (aUsedChannels[nUniverseOffset] != FALSE)
+            {
+                return Fail(L"DMX fixture channels overlap");
+            }
+            aUsedChannels[nUniverseOffset] = TRUE;
+        }
+        hRes = TranslateToHresult([&]()
+        {
+            vecResolvedFixtures.push_back(std::move(sFixture));
+        });
+        if (FAILED(hRes))
+        {
+            return FailAllocation(hRes);
+        }
     }
 
     if (nDeviceFixture != sLighting.vecFixtures.size())
@@ -376,7 +413,7 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNo
 }
 
 VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOOL bFixed, _In_ BYTE uRed, _In_ BYTE uGreen,
-                                 _In_ BYTE uBlue) noexcept
+                                _In_ BYTE uBlue) noexcept
 {
     USHORT nRed = 0, nGreen = 0, nBlue = 0, nWhite = 0, nUV = 0, nDimmer = USHRT_MAX;
     USHORT nPan = 0x7FFF, nTilt = 0x7FFF;
@@ -423,7 +460,9 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
         if (sFixture.bHasRgbMapping != FALSE)
         {
             nWhite = (std::min)({ nRed, nGreen, nBlue });
-            nRed -= nWhite; nGreen -= nWhite; nBlue -= nWhite;
+            nRed -= nWhite;
+            nGreen -= nWhite;
+            nBlue -= nWhite;
         }
         else
         {
@@ -438,77 +477,77 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
 
         switch (nMapping)
         {
-            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
-                uValue = static_cast<BYTE>(nDimmer >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingDimmer:
+            uValue = static_cast<BYTE>(nDimmer >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
-                uValue = static_cast<BYTE>(nDimmer);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingDimmerFine:
+            uValue = static_cast<BYTE>(nDimmer);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
-                uValue = static_cast<BYTE>(nRed >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed:
+            uValue = static_cast<BYTE>(nRed >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
-                uValue = static_cast<BYTE>(nRed);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorRed16:
+            uValue = static_cast<BYTE>(nRed);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
-                uValue = static_cast<BYTE>(nGreen >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen:
+            uValue = static_cast<BYTE>(nGreen >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
-                uValue = static_cast<BYTE>(nGreen);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorGreen16:
+            uValue = static_cast<BYTE>(nGreen);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
-                uValue = static_cast<BYTE>(nBlue >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue:
+            uValue = static_cast<BYTE>(nBlue >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
-                uValue = static_cast<BYTE>(nBlue);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorBlue16:
+            uValue = static_cast<BYTE>(nBlue);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
-                uValue = static_cast<BYTE>(nWhite >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite:
+            uValue = static_cast<BYTE>(nWhite >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
-                uValue = static_cast<BYTE>(nWhite);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorWhite16:
+            uValue = static_cast<BYTE>(nWhite);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
-                uValue = static_cast<BYTE>(nUV >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV:
+            uValue = static_cast<BYTE>(nUV >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
-                uValue = static_cast<BYTE>(nUV);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingColorUV16:
+            uValue = static_cast<BYTE>(nUV);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
-                uValue = static_cast<BYTE>(nPan >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingPan:
+            uValue = static_cast<BYTE>(nPan >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
-                uValue = static_cast<BYTE>(nPan);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingPanFine:
+            uValue = static_cast<BYTE>(nPan);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
-                uValue = static_cast<BYTE>(nTilt >> 8);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingTilt:
+            uValue = static_cast<BYTE>(nTilt >> 8);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
-                uValue = static_cast<BYTE>(nTilt);
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingTiltFine:
+            uValue = static_cast<BYTE>(nTilt);
+            break;
 
-            case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
-                uValue = bStrobe ? 0xFF : 0x00;
-                break;
+        case CAudioLightNodeClient::DmxFixtureChannelMappingStrobe:
+            uValue = bStrobe ? 0xFF : 0x00;
+            break;
 
-            default:
-                uValue = static_cast<BYTE>(nMapping);
-                break;
+        default:
+            uValue = static_cast<BYTE>(nMapping);
+            break;
         }
 
         m_sCurrentState.aUniverse[nOffset++] = uValue;
@@ -524,52 +563,52 @@ HRESULT CDmxLighting::OnManualColorAction(_In_ const ManualColorAction_t &sActio
 
         switch (sAction.eType)
         {
-            case ManualColorActionType_t::SetFixedPaletteColor:
+        case ManualColorActionType_t::SetFixedPaletteColor:
+            m_sCurrentState.bFixedIsActive = TRUE;
+            m_sCurrentState.uManualRed = sAction.uRed;
+            m_sCurrentState.uManualGreen = sAction.uGreen;
+            m_sCurrentState.uManualBlue = sAction.uBlue;
+            m_sCurrentState.uManualBrightness = 255;
+            break;
+
+        case ManualColorActionType_t::IncreaseBrightness:
+            if (m_sCurrentState.bFixedIsActive == FALSE)
+            {
                 m_sCurrentState.bFixedIsActive = TRUE;
-                m_sCurrentState.uManualRed = sAction.uRed;
-                m_sCurrentState.uManualGreen = sAction.uGreen;
-                m_sCurrentState.uManualBlue = sAction.uBlue;
+                m_sCurrentState.uManualRed = 255;
+                m_sCurrentState.uManualGreen = 255;
+                m_sCurrentState.uManualBlue = 255;
                 m_sCurrentState.uManualBrightness = 255;
-                break;
+            }
+            else
+            {
+                m_sCurrentState.uManualBrightness =
+                    (m_sCurrentState.uManualBrightness < 240) ? (m_sCurrentState.uManualBrightness + 16) : 255;
+            }
+            break;
 
-            case ManualColorActionType_t::IncreaseBrightness:
-                if (m_sCurrentState.bFixedIsActive == FALSE)
-                {
-                    m_sCurrentState.bFixedIsActive = TRUE;
-                    m_sCurrentState.uManualRed = 255;
-                    m_sCurrentState.uManualGreen = 255;
-                    m_sCurrentState.uManualBlue = 255;
-                    m_sCurrentState.uManualBrightness = 255;
-                }
-                else
-                {
-                    m_sCurrentState.uManualBrightness =
-                        (m_sCurrentState.uManualBrightness < 240) ? (m_sCurrentState.uManualBrightness + 16) : 255;
-                }
-                break;
+        case ManualColorActionType_t::DecreaseBrightness:
+            if (m_sCurrentState.bFixedIsActive == FALSE)
+            {
+                m_sCurrentState.bFixedIsActive = TRUE;
+                m_sCurrentState.uManualRed = 255;
+                m_sCurrentState.uManualGreen = 255;
+                m_sCurrentState.uManualBlue = 255;
+                m_sCurrentState.uManualBrightness = 255;
+            }
+            else
+            {
+                m_sCurrentState.uManualBrightness =
+                    (m_sCurrentState.uManualBrightness >= 16) ? (m_sCurrentState.uManualBrightness - 16) : 0;
+            }
+            break;
 
-            case ManualColorActionType_t::DecreaseBrightness:
-                if (m_sCurrentState.bFixedIsActive == FALSE)
-                {
-                    m_sCurrentState.bFixedIsActive = TRUE;
-                    m_sCurrentState.uManualRed = 255;
-                    m_sCurrentState.uManualGreen = 255;
-                    m_sCurrentState.uManualBlue = 255;
-                    m_sCurrentState.uManualBrightness = 255;
-                }
-                else
-                {
-                    m_sCurrentState.uManualBrightness =
-                        (m_sCurrentState.uManualBrightness >= 16) ? (m_sCurrentState.uManualBrightness - 16) : 0;
-                }
-                break;
+        case ManualColorActionType_t::ReturnToAutomaticMode:
+            m_sCurrentState.bFixedIsActive = FALSE;
+            break;
 
-            case ManualColorActionType_t::ReturnToAutomaticMode:
-                m_sCurrentState.bFixedIsActive = FALSE;
-                break;
-
-            default:
-                return E_INVALIDARG;
+        default:
+            return E_INVALIDARG;
         }
     }
 
@@ -657,10 +696,9 @@ VOID CDmxLighting::RenderUniversePreview() noexcept
         }
         m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H%*ls", iRow, GetClientWidth(), L"");
         m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H\x1b[97m#%u\x1b[0m %.*s %u-%u %.*s", iRow,
-                                         static_cast<UINT>(nFixture + 1), 12, sConfigFixture.strType.c_str(), nStartChannel,
-                                         nEndChannel, 14, szEffectNameW);
+                                         static_cast<UINT>(nFixture + 1), 12, sConfigFixture.strType.c_str(), nStartChannel, nEndChannel,
+                                         14, szEffectNameW);
         m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;%dH\x1b[48;2;%u;%u;%um    \x1b[0m", iRow,
-                                         (std::max)(1, GetClientWidth() - 3), sColor.uRed / 257, sColor.uGreen / 257,
-                                         sColor.uBlue / 257);
+                                         (std::max)(1, GetClientWidth() - 3), sColor.uRed / 257, sColor.uGreen / 257, sColor.uBlue / 257);
     }
 }

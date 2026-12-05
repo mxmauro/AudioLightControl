@@ -25,7 +25,7 @@ public:
         m_hEvent = ::CreateEventW(nullptr, bManualReset, FALSE, nullptr);
         if (!m_hEvent)
         {
-            return HRESULT(::GetLastError());
+            return HRESULT_FROM_WIN32(::GetLastError());
         }
 
         // Done
@@ -34,7 +34,7 @@ public:
 
     DWORD Wait(_In_opt_ DWORD dwTimeoutMs = INFINITE) noexcept
     {
-        return (m_hEvent) ? ::WaitForSingleObject(m_hEvent, INFINITE) : ERROR_INVALID_STATE;
+        return (m_hEvent) ? ::WaitForSingleObject(m_hEvent, dwTimeoutMs) : WAIT_FAILED;
     };
 
     BOOL Set() noexcept

@@ -7,8 +7,8 @@
 
 // -----------------------------------------------------------------------------
 
-CBaseLighting::CBaseLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept : CTUiWindow(), CPersistantSettings(),
-                                                                                         m_cAudioProcessors(cAudioProcessors)
+CBaseLighting::CBaseLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept
+    : CTUiWindow(), CPersistantSettings(), m_cAudioProcessors(cAudioProcessors)
 {
     SetDeviceStatus(L"Not initialized", 0);
 }
@@ -160,7 +160,7 @@ VOID CBaseLighting::RenderDeviceStatus() noexcept
             for (SIZE_T n = 0; n < nStatusLen; n++)
             {
                 szStatusW[n] = (nTextOfs < m_sDeviceStatus.nTextLen) ? m_sDeviceStatus.szTextW[nTextOfs]
-                                                                        : STATUS_SCROLL_SEPARATOR[nTextOfs - m_sDeviceStatus.nTextLen];
+                                                                     : STATUS_SCROLL_SEPARATOR[nTextOfs - m_sDeviceStatus.nTextLen];
 
                 nTextOfs += 1;
                 if (nTextOfs >= nFullTextLen)

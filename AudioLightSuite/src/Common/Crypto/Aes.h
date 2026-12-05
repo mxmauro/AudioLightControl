@@ -27,16 +27,14 @@ public:
 
     // NOTE: The output buffer must be, at least, the size of the plain text plus 16 for the tag.
     HRESULT Encrypt(_In_reads_bytes_opt_(nPlainTextLen) LPCVOID lpPlainText, _In_ SIZE_T nPlainTextLen,
-                    _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen,
-                    _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
-                    _Out_writes_bytes_(nPlainTextLen + GCM_TAG_LEN) LPBYTE lpCipherTextAndTag) noexcept;
+                    _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen, _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad,
+                    _In_ SIZE_T nAadLen, _Out_writes_bytes_(nPlainTextLen + GCM_TAG_LEN) LPBYTE lpCipherTextAndTag) noexcept;
 
     // NOTE: The input buffer contains the tag at the end so, the output buffer must be, at least,
     //       the size of the cipher text minus 16 for the tag.
     HRESULT Decrypt(_In_reads_bytes_(nCipherTextLen) LPCVOID lpCipherTextAndTag,
-                    _In_ _In_range_(GCM_TAG_LEN, SIZE_MAX - 1) SIZE_T nCipherTextLen,
-                    _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen,
-                    _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
+                    _In_ _In_range_(GCM_TAG_LEN, SIZE_MAX - 1) SIZE_T nCipherTextLen, _In_reads_bytes_(nIVLen) LPCVOID lpIV,
+                    _In_ SIZE_T nIVLen, _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
                     _Out_writes_bytes_(nCipherTextLen - GCM_TAG_LEN) LPBYTE lpPlainText) noexcept;
 
 private:

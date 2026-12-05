@@ -1,5 +1,4 @@
 #include "AppConfig.h"
-#include "CommandLine.h"
 #include "Effects\LightingEffects.h"
 #include "Crypto\Base64.h"
 #include "IotComm\AudioLightNodeClient.h"
@@ -22,10 +21,6 @@
 
 // -----------------------------------------------------------------------------
 
-static CConfig cAppConfig;
-
-// -----------------------------------------------------------------------------
-
 static VOID ReadWholeFile(_In_z_ LPCWSTR szFilePathW, _Out_ std::vector<char> &data);
 static VOID Utf8ToWide(_In_reads_(nUtf8Len) LPCSTR szUtf8, _In_ SIZE_T nUtf8Len, _Out_ std::wstring &strOut);
 static BOOL IsValidHostname(_In_z_ LPCWSTR szHostNameW);
@@ -44,37 +39,35 @@ static USHORT ParseDmxFixtureChannel(_In_ const std::string &strChannel);
 [[noreturn]] static VOID ThrowFixtureConfigurationError(_In_ SIZE_T nDeviceIndex, _In_ SIZE_T nFixtureIndex, _In_z_ LPCSTR szReason);
 [[noreturn]] static VOID ThrowWin32Error(_In_ DWORD dwError, _In_z_ LPCSTR szAction);
 static VOID ShowConfigurationError(_In_ const std::exception &exception) noexcept;
-static VOID ClearLoadedConfig() noexcept;
 
 // -----------------------------------------------------------------------------
 
-HRESULT ReadAppConfig()
+HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
 {
+    CConfig cCandidate;
     std::vector<char> fileData;
     std::vector<BYTE> decodedPrivateKey;
     nlohmann::json j;
     HRESULT hRes = S_OK;
 
-    // Discard stale settings and private keys before loading a new configuration.
-    ClearLoadedConfig();
+    if (!szFilePathW)
+    {
+        return E_INVALIDARG;
+    }
 
     try
     {
-        ReadWholeFile(GetCmdLimeParameters().strConfigPathW.c_str(), fileData);
+        ReadWholeFile(szFilePathW, fileData);
 
         // Decode UTF-8 JSON while accepting an optional UTF-8 BOM and rejecting UTF-16 input.
-        if (fileData.size() >= 3 &&
-            static_cast<unsigned char>(fileData[0]) == 0xEF &&
-            static_cast<unsigned char>(fileData[1]) == 0xBB &&
+        if (fileData.size() >= 3 && static_cast<unsigned char>(fileData[0]) == 0xEF && static_cast<unsigned char>(fileData[1]) == 0xBB &&
             static_cast<unsigned char>(fileData[2]) == 0xBF)
         {
             j = nlohmann::json::parse(fileData.begin() + 3, fileData.end(), nullptr, true, true);
         }
         else if (fileData.size() >= 2 &&
-                 ((static_cast<unsigned char>(fileData[0]) == 0xFF &&
-                   static_cast<unsigned char>(fileData[1]) == 0xFE) ||
-                  (static_cast<unsigned char>(fileData[0]) == 0xFE &&
-                   static_cast<unsigned char>(fileData[1]) == 0xFF)))
+                 ((static_cast<unsigned char>(fileData[0]) == 0xFF && static_cast<unsigned char>(fileData[1]) == 0xFE) ||
+                  (static_cast<unsigned char>(fileData[0]) == 0xFE && static_cast<unsigned char>(fileData[1]) == 0xFF)))
         {
             ThrowConfigurationError("The configuration file is UTF-16. Save it as UTF-8.");
         }
@@ -88,17 +81,18 @@ HRESULT ReadAppConfig()
             ThrowConfigurationError("The root object must contain a non-empty \"devices\" array.");
         }
 
+        cCandidate.m_vecDevices.reserve(j["devices"].size());
         for (SIZE_T nDeviceIndex = 0; nDeviceIndex < j["devices"].size(); nDeviceIndex++)
         {
             const nlohmann::json &jDevice = j["devices"][nDeviceIndex];
             std::vector<const nlohmann::json *> vecLightingJson;
-            CConfig::Device device;
+            CConfig::Device &device = cCandidate.m_vecDevices.emplace_back();
             std::string strName, strHost, strUserName, strPrivateKey;
             BOOL bGovee = FALSE;
             SIZE_T nDmxCount = 0;
 
-            if (!(jDevice.is_object() && jDevice.contains("name") && jDevice["name"].is_string() &&
-                  jDevice.contains("host") && jDevice["host"].is_string() && jDevice.contains("lighting")))
+            if (!(jDevice.is_object() && jDevice.contains("name") && jDevice["name"].is_string() && jDevice.contains("host") &&
+                  jDevice["host"].is_string() && jDevice.contains("lighting")))
             {
                 ThrowDeviceConfigurationError(nDeviceIndex, "must define string name and host fields plus lighting.");
             }
@@ -154,23 +148,14 @@ HRESULT ReadAppConfig()
                 }
                 else if (strType == "ws281x")
                 {
-                    UINT64 ullStripLength;
-
-                    if (!(jLighting.contains("effects") && jLighting.contains("stripLength") &&
-                          jLighting["stripLength"].is_number_unsigned()))
+                    if (!jLighting.contains("effects"))
                     {
-                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"ws281x\" requires effects and unsigned stripLength.");
-                    }
-                    ullStripLength = jLighting["stripLength"].get<UINT64>();
-                    if (ullStripLength == 0 || ullStripLength > 300)
-                    {
-                        ThrowDeviceConfigurationError(nDeviceIndex, "has a WS281x stripLength outside the range of 1 through 300.");
+                        ThrowDeviceConfigurationError(nDeviceIndex, "with type \"ws281x\" requires effects.");
                     }
                     ParseEffects(jLighting["effects"], jLighting.contains("rotation") ? &jLighting["rotation"] : nullptr,
                                  lighting.sEffects);
                     lighting.eType = CConfig::DeviceType::Ws281x;
                     lighting.bSupportsRazer = TRUE;
-                    lighting.nStripLength = static_cast<USHORT>(ullStripLength);
                 }
                 else if (strType == "dmx")
                 {
@@ -241,8 +226,7 @@ HRESULT ReadAppConfig()
                 {
                     BOOL bSupportsRazer;
 
-                    if (!(jLighting.contains("supportsRazer") && jLighting["supportsRazer"].is_boolean() &&
-                          jLighting.contains("effects")))
+                    if (!(jLighting.contains("supportsRazer") && jLighting["supportsRazer"].is_boolean() && jLighting.contains("effects")))
                     {
                         ThrowDeviceConfigurationError(nDeviceIndex,
                                                       "with type \"govee-strip\" requires boolean supportsRazer and effects.");
@@ -254,8 +238,7 @@ HRESULT ReadAppConfig()
 
                         if (!(jLighting.contains("stripLength") && jLighting["stripLength"].is_number_unsigned()))
                         {
-                            ThrowDeviceConfigurationError(nDeviceIndex,
-                                                          "with supportsRazer set to true requires unsigned stripLength.");
+                            ThrowDeviceConfigurationError(nDeviceIndex, "with supportsRazer set to true requires unsigned stripLength.");
                         }
                         ullStripLength = jLighting["stripLength"].get<UINT64>();
                         if (ullStripLength == 0 || ullStripLength > 255)
@@ -276,8 +259,7 @@ HRESULT ReadAppConfig()
                 }
                 else
                 {
-                    ThrowDeviceConfigurationError(nDeviceIndex,
-                                                  "has unsupported lighting type. Use rgb5050, dmx, ws281x, or govee-strip.");
+                    ThrowDeviceConfigurationError(nDeviceIndex, "has unsupported lighting type. Use rgb5050, dmx, ws281x, or govee-strip.");
                 }
                 device.vecLighting.push_back(std::move(lighting));
             }
@@ -288,22 +270,41 @@ HRESULT ReadAppConfig()
             }
             if (bGovee != FALSE)
             {
-                if (jDevice.contains("username") || jDevice.contains("privateKey"))
+                if (jDevice.contains("username") || jDevice.contains("privateKey") || jDevice.contains("fingerprint"))
                 {
-                    ThrowDeviceConfigurationError(nDeviceIndex, "must not define username or privateKey for a Govee strip.");
+                    ThrowDeviceConfigurationError(nDeviceIndex, "must not define username, privateKey or fingerprint for a Govee strip.");
                 }
             }
             else
             {
-                if (!(jDevice.contains("username") && jDevice["username"].is_string() &&
-                      jDevice.contains("privateKey") && jDevice["privateKey"].is_string()))
+                if (!(jDevice.contains("username") && jDevice["username"].is_string() && jDevice.contains("privateKey") &&
+                      jDevice["privateKey"].is_string()))
                 {
                     ThrowDeviceConfigurationError(nDeviceIndex, "must define string username and privateKey fields.");
+                }
+                if (jDevice.contains("fingerprint"))
+                {
+                    if (!jDevice["fingerprint"].is_string())
+                    {
+                        ThrowDeviceConfigurationError(nDeviceIndex, "fingerprint must be 64 hexadecimal characters.");
+                    }
+                    std::string strFingerprint = jDevice["fingerprint"].get<std::string>();
+                    if (strFingerprint.size() != 64 || !std::all_of(strFingerprint.begin(), strFingerprint.end(), [](_In_ char ch)
+                    {
+                        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+                    }))
+                    {
+                        ThrowDeviceConfigurationError(nDeviceIndex, "fingerprint must be 64 hexadecimal characters.");
+                    }
+                    Utf8ToWide(strFingerprint.c_str(), strFingerprint.size(), device.strFingerprint);
                 }
                 strUserName = jDevice["username"].get<std::string>();
                 strPrivateKey = jDevice["privateKey"].get<std::string>();
                 if (strUserName.empty() || strUserName.length() > 255 ||
-                    std::any_of(strUserName.begin(), strUserName.end(), [](char ch) { return static_cast<unsigned char>(ch) > 127; }))
+                    std::any_of(strUserName.begin(), strUserName.end(), [](_In_ char ch)
+                    {
+                        return static_cast<unsigned char>(ch) > 127;
+                    }))
                 {
                     ThrowDeviceConfigurationError(nDeviceIndex, "has an invalid username.");
                 }
@@ -317,11 +318,10 @@ HRESULT ReadAppConfig()
                 SecureZeroMemory(decodedPrivateKey.data(), decodedPrivateKey.size());
                 decodedPrivateKey.clear();
             }
-
-            cAppConfig.m_vecDevices.push_back(std::move(device));
-            SecureZeroMemory(device.aPrivateKey, sizeof(device.aPrivateKey));
         }
 
+        cConfig.m_vecDevices.swap(cCandidate.m_vecDevices);
+        ClearAppConfig(cCandidate);
         return S_OK;
     }
     catch (const std::system_error &exception)
@@ -349,16 +349,9 @@ HRESULT ReadAppConfig()
     {
         SecureZeroMemory(decodedPrivateKey.data(), decodedPrivateKey.size());
     }
-    ClearLoadedConfig();
+    ClearAppConfig(cCandidate);
     return hRes;
 }
-
-const CConfig &GetAppConfig()
-{
-    return cAppConfig;
-}
-
-// -----------------------------------------------------------------------------
 
 [[noreturn]] static VOID ThrowConfigurationError(_In_z_ LPCSTR szReason)
 {
@@ -396,13 +389,13 @@ static VOID ShowConfigurationError(_In_ const std::exception &exception) noexcep
     ::MessageBoxW(nullptr, szMessageW, L"Audio Light Streamer", MB_OK | MB_ICONERROR);
 }
 
-static VOID ClearLoadedConfig() noexcept
+VOID ClearAppConfig(_Inout_ CConfig &cConfig) noexcept
 {
-    for (CConfig::Device &device : cAppConfig.m_vecDevices)
+    for (CConfig::Device &device : cConfig.m_vecDevices)
     {
         SecureZeroMemory(device.aPrivateKey, sizeof(device.aPrivateKey));
     }
-    cAppConfig.m_vecDevices.clear();
+    cConfig.m_vecDevices.clear();
 }
 
 static VOID ReadWholeFile(_In_z_ LPCWSTR szFilePathW, _Out_ std::vector<char> &data)
@@ -487,9 +480,10 @@ static BOOL IsValidHostname(_In_z_ LPCWSTR szHostNameW)
     } u;
 
     return (szHostNameW[0] != 0 && wcslen(szHostNameW) <= 255 &&
-            (::InetPtonW(AF_INET, szHostNameW, &u.sAddr4) == 1 ||
-             ::InetPtonW(AF_INET6, szHostNameW, &u.sAddr6) == 1 ||
-             ::DnsValidateName_W(szHostNameW, DnsNameDomain) == ERROR_SUCCESS)) ? TRUE : FALSE;
+            (::InetPtonW(AF_INET, szHostNameW, &u.sAddr4) == 1 || ::InetPtonW(AF_INET6, szHostNameW, &u.sAddr6) == 1 ||
+             ::DnsValidateName_W(szHostNameW, DnsNameDomain) == ERROR_SUCCESS))
+               ? TRUE
+               : FALSE;
 }
 
 static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
@@ -501,7 +495,8 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
 
     if (*szHostNameAndPortW == L'[')
     {
-        for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++);
+        for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++)
+            ;
         if (*sW == 0)
         {
             return FALSE;
@@ -616,8 +611,8 @@ static VOID ParseEffectReference(_In_ const nlohmann::json &jValue, _Out_ CConfi
 
         ThrowConfigurationError(strMessage.c_str());
     }
-    if (FAILED(CLightingEffectDirector::ValidateEffectParameters(sEffect.strId, nlohmann::json::parse(sEffect.strParametersJson),
-                                                                  strReason)))
+    if (FAILED(
+            CLightingEffectDirector::ValidateEffectParameters(sEffect.strId, nlohmann::json::parse(sEffect.strParametersJson), strReason)))
     {
         std::string strMessage = "Invalid parameters for effect \"" + sEffect.strId + "\": " + strReason + ".";
 
@@ -649,8 +644,7 @@ static VOID ParseEffectStack(_In_ const nlohmann::json &jValue, _Out_ CConfig::E
     }
 }
 
-static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann::json *lpRotation,
-                         _Out_ CConfig::EffectSelection &sEffects)
+static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann::json *lpRotation, _Out_ CConfig::EffectSelection &sEffects)
 {
     BOOL bNestedPlaylist = FALSE;
 
@@ -665,16 +659,26 @@ static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann:
     else if (jValue.is_array() && !jValue.empty())
     {
         bNestedPlaylist = jValue[0].is_array() ? TRUE : FALSE;
-        for (const nlohmann::json &jEntry : jValue)
+        if (bNestedPlaylist == FALSE)
         {
             CConfig::EffectStack vecStack;
 
-            if ((jEntry.is_array() ? TRUE : FALSE) != bNestedPlaylist)
-            {
-                ThrowConfigurationError("effects cannot mix playlist stacks with effect references.");
-            }
-            ParseEffectStack(jEntry, vecStack);
+            ParseEffectStack(jValue, vecStack);
             sEffects.vecStacks.push_back(std::move(vecStack));
+        }
+        else
+        {
+            for (const nlohmann::json &jEntry : jValue)
+            {
+                CConfig::EffectStack vecStack;
+
+                if (!jEntry.is_array())
+                {
+                    ThrowConfigurationError("effects cannot mix playlist stacks with effect references.");
+                }
+                ParseEffectStack(jEntry, vecStack);
+                sEffects.vecStacks.push_back(std::move(vecStack));
+            }
         }
     }
     else
@@ -744,7 +748,9 @@ static BOOL IsCustomDmxFixtureType(_In_z_ LPCWSTR szFixtureTypeW)
 static BOOL IsAutomaticDmxFixtureType(_In_z_ LPCWSTR szFixtureTypeW)
 {
     return (::CompareStringOrdinal(szFixtureTypeW, -1, L"auto", -1, TRUE) == CSTR_EQUAL ||
-            ::CompareStringOrdinal(szFixtureTypeW, -1, L"automatic", -1, TRUE) == CSTR_EQUAL) ? TRUE : FALSE;
+            ::CompareStringOrdinal(szFixtureTypeW, -1, L"automatic", -1, TRUE) == CSTR_EQUAL)
+               ? TRUE
+               : FALSE;
 }
 
 static VOID ParseDmxFixtureChannels(_In_ const nlohmann::json &jValue, _Out_ std::vector<USHORT> &vecChannelMappings)

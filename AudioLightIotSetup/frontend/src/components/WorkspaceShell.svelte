@@ -109,9 +109,11 @@ const requestReboot = (): void => {
 </script>
 
 <div class="flex h-full min-h-0 flex-col md:grid md:grid-cols-[17.5rem_1fr]">
-	<aside class="shrink-0 border-b border-surface-200-800 bg-surface-100-900 md:min-h-0 md:overflow-y-auto md:border-r md:border-b-0">
+	<aside
+		class="shrink-0 border-b border-surface-200-800 bg-surface-100-900 shadow-sm md:min-h-0 md:overflow-y-auto md:border-r md:border-b-0"
+	>
 		<Navigation layout="sidebar" class="flex h-full !w-full !p-0 flex-col gap-4">
-			<Navigation.Content class="flex-1 p-6">
+			<Navigation.Content class="flex-1 px-4 py-6">
 				{#each navigationGroups as group (group.label)}
 					<Navigation.Group>
 						<Navigation.Label>{group.label}</Navigation.Label>
@@ -169,8 +171,11 @@ const requestReboot = (): void => {
 		</Navigation>
 	</aside>
 	<div class="flex min-h-0 flex-1 flex-col">
-		<div class="flex shrink-0 justify-end px-4 md:px-8">
-			<small class="text-warning-600-400 break-all">Connected to: {deviceName} / Host: {deviceHost}</small>
+		<div class="flex shrink-0 justify-end px-3 pt-3">
+			<small
+				class="flex items-center gap-2 break-all rounded-full border border-surface-300-700 bg-surface-100-900 px-3 py-1 text-surface-700-300"
+				><span class="size-2 shrink-0 rounded-full bg-success-500" aria-hidden="true"></span>Connected to {deviceName} · {deviceHost}</small
+			>
 		</div>
 		<main class="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
 			{#if activeView === 'input' || activeView === 'lighting' || activeView === 'dmx-fixtures'}
@@ -185,6 +190,7 @@ const requestReboot = (): void => {
 {#if confirmingLogout}
 	<ConfirmationDialog
 		title="Close session"
+		icon="logout"
 		summary="Close the current session and return to the connection page? Unsaved changes will be discarded."
 		busyLabel="Closing session…"
 		{busy}
@@ -196,6 +202,7 @@ const requestReboot = (): void => {
 {#if confirmingReboot}
 	<ConfirmationDialog
 		title="Reboot device"
+		icon="reboot"
 		summary="Reboot now? Saved input and lighting configuration will become active, and this session will close."
 		busyLabel="Rebooting device…"
 		{busy}

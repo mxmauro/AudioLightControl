@@ -1,5 +1,5 @@
 <script lang="ts">
-import { formatFingerprint } from '../lib/ui';
+import { formatFingerprint } from '../core/ui';
 
 let { fingerprint, compact = false }: { fingerprint: string; compact?: boolean } = $props();
 let rows = $derived(formatFingerprint(fingerprint));

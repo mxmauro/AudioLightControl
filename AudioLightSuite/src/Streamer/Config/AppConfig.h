@@ -53,6 +53,7 @@ public:
         std::wstring strName;
         std::wstring strHost;
         std::string strUserName;
+        std::wstring strFingerprint;
         BYTE aPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES]{};
         std::vector<Lighting> vecLighting;
     } Device;
@@ -63,6 +64,8 @@ public:
 
 // -----------------------------------------------------------------------------
 
-HRESULT ReadAppConfig();
+// On failure, cConfig is unchanged. Clear it with ClearAppConfig when no longer needed.
+HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig);
 
-const CConfig &GetAppConfig();
+VOID ClearAppConfig(_Inout_ CConfig &cConfig) noexcept;
+

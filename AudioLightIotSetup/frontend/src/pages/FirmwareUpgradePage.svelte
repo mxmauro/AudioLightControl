@@ -1,9 +1,11 @@
 <script lang="ts">
+import FileUpIcon from '@lucide/svelte/icons/file-up';
 import UploadIcon from '@lucide/svelte/icons/upload';
+import XIcon from '@lucide/svelte/icons/x';
 import type { Client, OtaProgress } from '@mxmauro/iot-comm.js';
 import { Progress } from '@skeletonlabs/skeleton-svelte';
 import { onMount } from 'svelte';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 const IOT_COMM_HEADER_SIZE = 12;
 const AES_GCM_TAG_SIZE = 16;
@@ -123,7 +125,9 @@ onMount(() => {
 
 <form class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4" onsubmit={preventSubmit}>
 	<header>
-		<h1 class="text-base font-semibold text-primary-600-400">Firmware upgrade</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<UploadIcon class="shrink-0 text-primary-500" />Firmware upgrade
+		</h1>
 	</header>
 	<hr class="border-primary-600-400">
 	{#if uploading}
@@ -164,10 +168,10 @@ onMount(() => {
 	<footer class="form-actions">
 		<small class="mr-auto self-end">Do not close the app or disconnect the device during the upload.</small>
 		{#if uploading}
-			<button class="btn preset-filled-warning-500" type="button" onclick={cancel}>Cancel upload</button>
+			<button class="btn preset-filled-warning-500" type="button" onclick={cancel}><XIcon /> Cancel upload</button>
 		{:else}
 			<button class="btn preset-filled-primary-500" type="button" disabled={!file} onclick={() => void upload()}>
-				<UploadIcon />
+				<FileUpIcon />
 				Upload firmware
 			</button>
 		{/if}

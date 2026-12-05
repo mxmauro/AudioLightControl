@@ -97,22 +97,40 @@
     <Filter Include="Header Files\Common\ThirdParty\HashMap">
       <UniqueIdentifier>{932efca9-fbec-4076-b687-96f2245d941c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Config">
+      <UniqueIdentifier>{C1DD760C-961D-49E1-8496-8FF86F28A1BF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Config">
+      <UniqueIdentifier>{ED874122-117F-4B2E-A63F-409A014CA73B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Audio">
+      <UniqueIdentifier>{4A22CA6E-EE83-4F01-AC39-27759F878414}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Audio">
+      <UniqueIdentifier>{4611EF09-6CFC-46E6-82F9-F00E15A9722F}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AudioLightStreamer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="AppConfig.cpp">
+    <ClCompile Include="Config\ConfigFileSelector.cpp">
+      <Filter>Source Files\Config</Filter>
+    </ClCompile>
+    <ClCompile Include="Config\AppConfig.cpp">
+      <Filter>Source Files\Config</Filter>
+    </ClCompile>
+    <ClCompile Include="Config\StartupOptions.cpp">
+      <Filter>Source Files\Config</Filter>
+    </ClCompile>
+    <ClCompile Include="StreamerRuntime.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CommandLine.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="Audio\AudioCapture.cpp">
+      <Filter>Source Files\Audio</Filter>
     </ClCompile>
-    <ClCompile Include="Engine.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="AudioCapture.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="Audio\AudioSourcePanel.cpp">
+      <Filter>Source Files\Audio</Filter>
     </ClCompile>
     <ClCompile Include="Lighting\BaseLighting.cpp">
       <Filter>Source Files\Lighting</Filter>
@@ -132,10 +150,10 @@
     <ClCompile Include="Devices\GoveeStripDevice.cpp">
       <Filter>Source Files\Devices</Filter>
     </ClCompile>
-    <ClCompile Include="EffectPreviewWindow.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="Effects\EffectPreviewWindow.cpp">
+      <Filter>Source Files\Effects</Filter>
     </ClCompile>
-    <ClCompile Include="FourPaneShell.cpp">
+    <ClCompile Include="StreamerWindowLayout.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Lighting\Rgb5050Lighting.cpp">
@@ -237,17 +255,26 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="AppConfig.h">
+    <ClInclude Include="Config\AppConfig.h">
+      <Filter>Header Files\Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Config\ConfigFileSelector.h">
+      <Filter>Header Files\Config</Filter>
+    </ClInclude>
+    <ClInclude Include="Config\StartupOptions.h">
+      <Filter>Header Files\Config</Filter>
+    </ClInclude>
+    <ClInclude Include="StreamerRuntime.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="CommandLine.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="Audio\AudioCapture.h">
+      <Filter>Header Files\Audio</Filter>
     </ClInclude>
-    <ClInclude Include="Engine.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="Audio\AudioResampler.h">
+      <Filter>Header Files\Audio</Filter>
     </ClInclude>
-    <ClInclude Include="AudioCapture.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="Audio\AudioSourcePanel.h">
+      <Filter>Header Files\Audio</Filter>
     </ClInclude>
     <ClInclude Include="resource.h">
       <Filter>Resource Files</Filter>
@@ -273,10 +300,10 @@
     <ClInclude Include="Devices\GoveeStripDevice.h">
       <Filter>Header Files\Devices</Filter>
     </ClInclude>
-    <ClInclude Include="EffectPreviewWindow.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="Effects\EffectPreviewWindow.h">
+      <Filter>Header Files\Effects</Filter>
     </ClInclude>
-    <ClInclude Include="FourPaneShell.h">
+    <ClInclude Include="StreamerWindowLayout.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Lighting\Rgb5050Lighting.h">

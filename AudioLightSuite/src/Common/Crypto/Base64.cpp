@@ -85,9 +85,8 @@ HRESULT Decode(_In_reads_(nDataLen) LPCSTR szDataA, _In_ SIZE_T nDataLen, _In_ B
         --nDataLen;
     }
 
-    while (nDataLen > 0 &&
-           (szDataA[nDataLen - 1] == ' ' || szDataA[nDataLen - 1] == '\t' ||
-            szDataA[nDataLen - 1] == '\r' || szDataA[nDataLen - 1] == '\n'))
+    while (nDataLen > 0 && (szDataA[nDataLen - 1] == ' ' || szDataA[nDataLen - 1] == '\t' || szDataA[nDataLen - 1] == '\r' ||
+                            szDataA[nDataLen - 1] == '\n'))
     {
         ++szDataA;
         --nDataLen;

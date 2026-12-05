@@ -1,6 +1,8 @@
 #include "TUiWindowManager.h"
 #include "TUiWindow.h"
+#include "Utils\Exception2HR.h"
 #include <windowsx.h>
+#include <algorithm>
 
 #define OFFSET_TO_CTUIWINDOWMANAGER 0
 
@@ -38,10 +40,9 @@ HRESULT CTUiWindowManager::Initialize(_In_ InitParams_t &sInitParams) noexcept
     sWcExW.style = CS_HREDRAW | CS_VREDRAW;
     sWcExW.lpfnWndProc = &CTUiWindowManager::StaticWndProc;
     sWcExW.hInstance = sInitParams.hInstance;
-    sWcExW.hIcon = (sInitParams.hIcon) ? sInitParams.hIcon : (HICON)LoadImageW(nullptr, IDI_WINLOGO, IMAGE_ICON, 256, 256,
-                                                                               LR_DEFAULTCOLOR);
-    sWcExW.hIconSm = (sInitParams.hSmallIcon) ? sInitParams.hSmallIcon : (HICON)LoadImageW(nullptr, IDI_WINLOGO, IMAGE_ICON, 32, 32,
-                                                                                           LR_DEFAULTCOLOR);
+    sWcExW.hIcon = (sInitParams.hIcon) ? sInitParams.hIcon : (HICON)LoadImageW(nullptr, IDI_WINLOGO, IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR);
+    sWcExW.hIconSm =
+        (sInitParams.hSmallIcon) ? sInitParams.hSmallIcon : (HICON)LoadImageW(nullptr, IDI_WINLOGO, IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
     sWcExW.hCursor = (sInitParams.hCursor) ? sInitParams.hCursor : LoadCursorW(nullptr, IDC_ARROW);
     swprintf_s(m_szWndClassNameW, _countof(m_szWndClassNameW), L"TUiWndMgrClass%016llX",
                static_cast<ULONGLONG>(reinterpret_cast<ULONG_PTR>(this)));
@@ -62,9 +63,16 @@ HRESULT CTUiWindowManager::Initialize(_In_ InitParams_t &sInitParams) noexcept
     sCwParams.lpThis = this;
     sCwParams.lpInitParams = &sInitParams;
     m_bChildWindow = sInitParams.hParentWnd ? TRUE : FALSE;
-    m_hMainWnd = CreateWindowExW(m_bChildWindow ? 0 : WS_EX_APPWINDOW, m_szWndClassNameW, sInitParams.szCaptionW,
-                                 m_bChildWindow ? (WS_CHILD | WS_VISIBLE) : WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                 CW_USEDEFAULT, CW_USEDEFAULT, sInitParams.hParentWnd, sInitParams.hMenu, m_hInstance, &sCwParams);
+    m_bFixedSize = sInitParams.bFixedSize;
+    DWORD dwStyle = m_bChildWindow ? (WS_CHILD | WS_VISIBLE) : WS_OVERLAPPEDWINDOW;
+
+    if (m_bFixedSize != FALSE && m_bChildWindow == FALSE)
+    {
+        dwStyle &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
+    }
+    m_hMainWnd =
+        CreateWindowExW(m_bChildWindow ? 0 : WS_EX_APPWINDOW, m_szWndClassNameW, sInitParams.szCaptionW, dwStyle, CW_USEDEFAULT,
+                        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, sInitParams.hParentWnd, sInitParams.hMenu, m_hInstance, &sCwParams);
     if (!m_hMainWnd)
     {
         hRes = sCwParams.hRes;
@@ -114,7 +122,7 @@ HRESULT CTUiWindowManager::ProcessMessages(_In_opt_ BOOL bWaitForMessage) noexce
         return E_FAIL;
     }
 
-    if (bWaitForMessage)
+    if (!bWaitForMessage)
     {
         if (!PeekMessageW(&sMsg, nullptr, 0, 0, PM_REMOVE))
         {
@@ -212,15 +220,15 @@ HRESULT CTUiWindowManager::AttachWindowInternal(_In_ CTUiWindow *lpWindow, _In_ 
         return hRes;
     }
 
-    try
+    hRes = TranslateToHresult([&]()
     {
         m_mapRegionWnd.emplace(lpWindow->m_regionH, lpWindow);
-    }
-    catch (const std::bad_alloc &)
+    });
+    if (FAILED(hRes))
     {
         m_lpGuiTerminal->DestroyRegion(lpWindow->m_regionH);
         lpWindow->m_regionH = nullptr;
-        return E_OUTOFMEMORY;
+        return hRes;
     }
 
     lpWindow->m_lpWindowManager = this;
@@ -262,8 +270,8 @@ HRESULT CTUiWindowManager::DetachWindow(_In_ CTUiWindow *lpWindow) noexcept
     {
         if (m_hMouseCaptureRegion == lpWindow->m_regionH)
         {
-            m_hMouseCaptureRegion = nullptr;
-            m_bMouseCaptured = FALSE;
+            lpWindow->OnReleaseCaptureEvent();
+            ReleaseMouseCapture();
         }
         m_mapRegionWnd.erase(lpWindow->m_regionH);
         if (m_lpGuiTerminal)
@@ -282,6 +290,36 @@ HRESULT CTUiWindowManager::DetachWindow(_In_ CTUiWindow *lpWindow) noexcept
 
     // Done
     return S_OK;
+}
+
+VOID CTUiWindowManager::DetachRegionWindows(_In_ GuiTerminal::RegionHandle hRegion) noexcept
+{
+    if (!m_lpGuiTerminal || !hRegion)
+    {
+        return;
+    }
+    for (;;)
+    {
+        CTUiWindow *lpWindow = nullptr;
+        for (const auto &entry : m_mapRegionWnd)
+        {
+            GuiTerminal::RegionHandle hParent = entry.first;
+            while (hParent && hParent != hRegion)
+            {
+                hParent = m_lpGuiTerminal->GetParentRegion(hParent);
+            }
+            if (hParent == hRegion)
+            {
+                lpWindow = entry.second;
+                break;
+            }
+        }
+        if (!lpWindow)
+        {
+            break;
+        }
+        DetachWindow(lpWindow);
+    }
 }
 
 HRESULT CTUiWindowManager::GetWindowRegionLocation(_In_ CTUiWindow *lpWindow, _Out_opt_ LPINT lpiX, _Out_opt_ LPINT lpiY,
@@ -429,6 +467,10 @@ VOID CTUiWindowManager::Show(_In_opt_ WORD wShowWindow) noexcept
         ::GetStartupInfoW(&sSiW);
         wShowWindow = (sSiW.wShowWindow == SW_MAXIMIZE) ? sSiW.wShowWindow : SW_NORMAL;
     }
+    if (m_bFixedSize != FALSE && wShowWindow == SW_MAXIMIZE)
+    {
+        wShowWindow = SW_NORMAL;
+    }
     ::ShowWindow(m_hMainWnd, wShowWindow);
     ::UpdateWindow(m_hMainWnd);
 }
@@ -484,6 +526,7 @@ CTUiWindow *CTUiWindowManager::FindWindowByRegion(_In_opt_ GuiTerminal::RegionHa
     }
 
     auto it = m_mapRegionWnd.find(hRegion);
+
     return (it != m_mapRegionWnd.end()) ? it->second : nullptr;
 }
 
@@ -508,6 +551,10 @@ LRESULT CTUiWindowManager::WndProc(_In_ HWND hWnd, _In_ UINT uMessage, _In_ WPAR
 {
     LRESULT lResult;
 
+    if (uMessage == WM_MOUSEWHEEL && m_lpGuiTerminal)
+    {
+        return HandleMouseEvent(uMessage, wParam, lParam);
+    }
     if (GuiTerminal::Control::WndProc(hWnd, uMessage, wParam, lParam, &lResult) != FALSE)
     {
         return lResult;
@@ -515,34 +562,34 @@ LRESULT CTUiWindowManager::WndProc(_In_ HWND hWnd, _In_ UINT uMessage, _In_ WPAR
 
     switch (uMessage)
     {
-        case WM_CREATE:
-            return HandleCreate(hWnd, wParam, lParam);
+    case WM_CREATE:
+        return HandleCreate(hWnd, wParam, lParam);
 
-        case WM_CLOSE:
-            return HandleClose();
+    case WM_CLOSE:
+        return HandleClose();
 
-        case WM_DESTROY:
-            return HandleDestroy();
+    case WM_DESTROY:
+        return HandleDestroy();
 
-        case WM_NCDESTROY:
-            return HandleNcDestroy();
+    case WM_NCDESTROY:
+        return HandleNcDestroy();
 
-        case WM_SIZE:
-            return HandleSize(wParam, lParam);
+    case WM_SIZE:
+        return HandleSize(wParam, lParam);
 
-        case WM_LBUTTONDOWN:
-        case WM_LBUTTONUP:
-        case WM_MBUTTONDOWN:
-        case WM_MBUTTONUP:
-        case WM_RBUTTONDOWN:
-        case WM_RBUTTONUP:
-        case WM_XBUTTONDOWN:
-        case WM_XBUTTONUP:
-        case WM_MOUSEMOVE:
-            return HandleMouseEvent(uMessage, wParam, lParam);
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+    case WM_MOUSEMOVE:
+        return HandleMouseEvent(uMessage, wParam, lParam);
 
-        case WM_CAPTURECHANGED:
-            return HandleCaptureChanged(wParam, lParam);
+    case WM_CAPTURECHANGED:
+        return HandleCaptureChanged(wParam, lParam);
     }
     return DefWindowProcW(hWnd, uMessage, wParam, lParam);
 }
@@ -569,12 +616,43 @@ LRESULT CTUiWindowManager::HandleCreate(_In_ HWND hWnd, _In_ WPARAM wParam, _In_
 
     // Create terminal
     sTerminalConfig.iRows = lpCreateParams->lpInitParams->iRows;
+    if (m_bFixedSize != FALSE)
+    {
+        sTerminalConfig.iRows = 1;
+    }
     sTerminalConfig.iCols = lpCreateParams->lpInitParams->iCols;
     sTerminalConfig.crDefaultBackground = RGB(0U, 0U, 0U);
     lpCreateParams->hRes = GuiTerminal::Control::Create(hWnd, sTerminalConfig, &m_lpGuiTerminal);
     if (FAILED(lpCreateParams->hRes))
     {
         return -1;
+    }
+
+    if (m_bFixedSize != FALSE)
+    {
+        SIZE sCell{};
+        RECT rcArea{};
+        RECT rcFrame{};
+        lpCreateParams->hRes = m_lpGuiTerminal->GetCellSize(&sCell);
+        if (FAILED(lpCreateParams->hRes) || sCell.cy <= 0 || FAILED(GetWorkAreaFromHwnd(hWnd, &rcArea)))
+        {
+            lpCreateParams->hRes = E_FAIL;
+            return -1;
+        }
+        if (AdjustWindowRectExForDpi(&rcFrame, static_cast<DWORD>(GetWindowLongPtrW(hWnd, GWL_STYLE)), FALSE,
+                                     static_cast<DWORD>(GetWindowLongPtrW(hWnd, GWL_EXSTYLE)), GetDpiForWindow(hWnd)) == FALSE)
+        {
+            lpCreateParams->hRes = HRESULT_FROM_WIN32(GetLastError());
+            return -1;
+        }
+        INT iRows = (std::max)(1L, (rcArea.bottom - rcArea.top - (rcFrame.bottom - rcFrame.top)) / sCell.cy);
+
+        iRows = (std::min)(iRows, lpCreateParams->lpInitParams->iRows);
+        lpCreateParams->hRes = m_lpGuiTerminal->ResizeTerminal(lpCreateParams->lpInitParams->iCols, iRows);
+        if (FAILED(lpCreateParams->hRes))
+        {
+            return -1;
+        }
     }
 
     lpCreateParams->hRes = m_lpGuiTerminal->GetPreferredWindowSize(&sizeClient);
@@ -637,6 +715,11 @@ LRESULT CTUiWindowManager::HandleDestroy() noexcept
         m_cDestroyEventCallback();
     }
 
+    while (!m_mapRegionWnd.empty())
+    {
+        DetachWindow(m_mapRegionWnd.begin()->second);
+    }
+
     // Unlink the terminal (it will be destroyed by WM_NCDESTROY)
     m_lpGuiTerminal = nullptr;
 
@@ -688,90 +771,121 @@ LRESULT CTUiWindowManager::HandleMouseEvent(_In_ UINT uMessage, _In_ WPARAM wPar
     sEvent.xPos = GET_X_LPARAM(lParam);
     sEvent.yPos = GET_Y_LPARAM(lParam);
 
+    if (uMessage == WM_MOUSEWHEEL)
+    {
+        POINT sPoint{ sEvent.xPos, sEvent.yPos };
+        ScreenToClient(m_hMainWnd, &sPoint);
+        sEvent.xPos = sPoint.x;
+        sEvent.yPos = sPoint.y;
+        sEvent.iWheelDelta = GET_WHEEL_DELTA_WPARAM(wParam);
+    }
+
     if (m_lpGuiTerminal->GetCellFromPosition(sEvent.xPos, sEvent.yPos, &sEvent.iCol, &sEvent.iRow) == FALSE)
     {
-        return 0L;
+        if (m_bMouseCaptured == FALSE)
+        {
+            return 0L;
+        }
+        SIZE sCell{};
+        INT iCols, iRows;
+
+        if (FAILED(m_lpGuiTerminal->GetCellSize(&sCell)) || sCell.cx <= 0 || sCell.cy <= 0)
+        {
+            return 0L;
+        }
+        m_lpGuiTerminal->GetTerminalSize(&iCols, &iRows);
+        sEvent.iCol = (std::clamp)(sEvent.xPos / sCell.cx, 0L, static_cast<LONG>(iCols - 1));
+        sEvent.iRow = (std::clamp)(sEvent.yPos / sCell.cy, 0L, static_cast<LONG>(iRows - 1));
+    }
+
+    if (uMessage == WM_MOUSEWHEEL)
+    {
+        sEvent.nType = MouseEventType_t::Wheel;
+        if (m_cMouseEventCallback)
+        {
+            m_cMouseEventCallback(sEvent);
+        }
+        return 0;
     }
 
     wLoWParam = LOWORD(wParam);
-    sEvent.bControlKeyPressed =        (wLoWParam & MK_CONTROL) ? 1 : 0;
-    sEvent.bShiftKeyPressed =          (wLoWParam & MK_SHIFT) ? 1 : 0;
-    sEvent.bMouseLeftButtonPressed =   (wLoWParam & MK_LBUTTON) ? 1 : 0;
+    sEvent.bControlKeyPressed = (wLoWParam & MK_CONTROL) ? 1 : 0;
+    sEvent.bShiftKeyPressed = (wLoWParam & MK_SHIFT) ? 1 : 0;
+    sEvent.bMouseLeftButtonPressed = (wLoWParam & MK_LBUTTON) ? 1 : 0;
     sEvent.bMouseMiddleButtonPressed = (wLoWParam & MK_MBUTTON) ? 1 : 0;
-    sEvent.bMouseRightButtonPressed =  (wLoWParam & MK_RBUTTON) ? 1 : 0;
-    sEvent.bMouseX1ButtonPressed =     (wLoWParam & MK_XBUTTON1) ? 1 : 0;
-    sEvent.bMouseX2ButtonPressed =     (wLoWParam & MK_XBUTTON2) ? 1 : 0;
+    sEvent.bMouseRightButtonPressed = (wLoWParam & MK_RBUTTON) ? 1 : 0;
+    sEvent.bMouseX1ButtonPressed = (wLoWParam & MK_XBUTTON1) ? 1 : 0;
+    sEvent.bMouseX2ButtonPressed = (wLoWParam & MK_XBUTTON2) ? 1 : 0;
 
     switch (uMessage)
     {
-        case WM_LBUTTONDOWN:
-            sEvent.nType = MouseEventType_t::LeftButtonDown;
-            sEvent.bMouseLeftButtonPressed = 1;
-            break;
+    case WM_LBUTTONDOWN:
+        sEvent.nType = MouseEventType_t::LeftButtonDown;
+        sEvent.bMouseLeftButtonPressed = 1;
+        break;
 
-        case WM_LBUTTONUP:
-            sEvent.nType = MouseEventType_t::LeftButtonUp;
-            sEvent.bMouseLeftButtonPressed = 0;
-            break;
+    case WM_LBUTTONUP:
+        sEvent.nType = MouseEventType_t::LeftButtonUp;
+        sEvent.bMouseLeftButtonPressed = 0;
+        break;
 
-        case WM_MBUTTONDOWN:
-            sEvent.nType = MouseEventType_t::MiddleButtonDown;
-            sEvent.bMouseMiddleButtonPressed = 1;
-            break;
+    case WM_MBUTTONDOWN:
+        sEvent.nType = MouseEventType_t::MiddleButtonDown;
+        sEvent.bMouseMiddleButtonPressed = 1;
+        break;
 
-        case WM_MBUTTONUP:
-            sEvent.nType = MouseEventType_t::MiddleButtonUp;
-            sEvent.bMouseMiddleButtonPressed = 0;
-            break;
+    case WM_MBUTTONUP:
+        sEvent.nType = MouseEventType_t::MiddleButtonUp;
+        sEvent.bMouseMiddleButtonPressed = 0;
+        break;
 
-        case WM_RBUTTONDOWN:
-            sEvent.nType = MouseEventType_t::RightButtonDown;
-            sEvent.bMouseRightButtonPressed = 1;
-            break;
+    case WM_RBUTTONDOWN:
+        sEvent.nType = MouseEventType_t::RightButtonDown;
+        sEvent.bMouseRightButtonPressed = 1;
+        break;
 
-        case WM_RBUTTONUP:
-            sEvent.nType = MouseEventType_t::RightButtonUp;
-            sEvent.bMouseRightButtonPressed = 0;
-            break;
+    case WM_RBUTTONUP:
+        sEvent.nType = MouseEventType_t::RightButtonUp;
+        sEvent.bMouseRightButtonPressed = 0;
+        break;
 
-        case WM_XBUTTONDOWN:
-            switch (HIWORD(wParam))
-            {
-                case XBUTTON2:
-                    sEvent.nType = MouseEventType_t::X2ButtonDown;
-                    sEvent.bMouseX1ButtonPressed = 1;
-                    break;
-
-                default:
-                    sEvent.nType = MouseEventType_t::X1ButtonDown;
-                    sEvent.bMouseX1ButtonPressed = 1;
-                    break;
-            }
-            break;
-
-        case WM_XBUTTONUP:
-            switch (HIWORD(wParam))
-            {
-                case XBUTTON2:
-                    sEvent.nType = MouseEventType_t::X2ButtonUp;
-                    sEvent.bMouseX2ButtonPressed = 0;
-                    break;
-
-                default:
-                    sEvent.nType = MouseEventType_t::X1ButtonUp;
-                    sEvent.bMouseX1ButtonPressed = 0;
-                    break;
-            }
-            break;
-
-        case WM_MOUSEMOVE:
-            sEvent.nType = MouseEventType_t::Move;
+    case WM_XBUTTONDOWN:
+        switch (HIWORD(wParam))
+        {
+        case XBUTTON2:
+            sEvent.nType = MouseEventType_t::X2ButtonDown;
+            sEvent.bMouseX1ButtonPressed = 1;
             break;
 
         default:
-            return 0;
-    }
+            sEvent.nType = MouseEventType_t::X1ButtonDown;
+            sEvent.bMouseX1ButtonPressed = 1;
+            break;
+        }
+        break;
 
+    case WM_XBUTTONUP:
+        switch (HIWORD(wParam))
+        {
+        case XBUTTON2:
+            sEvent.nType = MouseEventType_t::X2ButtonUp;
+            sEvent.bMouseX2ButtonPressed = 0;
+            break;
+
+        default:
+            sEvent.nType = MouseEventType_t::X1ButtonUp;
+            sEvent.bMouseX1ButtonPressed = 0;
+            break;
+        }
+        break;
+
+    case WM_MOUSEMOVE:
+        sEvent.nType = MouseEventType_t::Move;
+        break;
+
+    default:
+        return 0;
+    }
 
     // Raise event
     if (m_bMouseCaptured)
@@ -780,33 +894,27 @@ LRESULT CTUiWindowManager::HandleMouseEvent(_In_ UINT uMessage, _In_ WPARAM wPar
     }
     else
     {
-        GuiTerminal::RegionHandle hRegion;
-        INT iLocalCol, iLocalRow;
-        INT iRegionWidth, iRegionHeight;
-
-        hTargetRegion = nullptr;
-
-        // Try to locate hit region
-        hRegion = m_lpGuiTerminal->GetFirstRegion();
-        while (hRegion)
+        // GuiTerminal enumerates siblings from front to back.
+        auto FindHit = [&](_In_ auto &&self, _In_ GuiTerminal::RegionHandle hRegion) -> GuiTerminal::RegionHandle
         {
-            m_lpGuiTerminal->ConvertToRegionCoordinates(hRegion, sEvent.iCol, sEvent.iRow, &iLocalCol, &iLocalRow);
-            if (iLocalCol >= 0 && iLocalRow >= 0)
+            for (; hRegion; hRegion = m_lpGuiTerminal->GetNextRegion(hRegion))
             {
-                m_lpGuiTerminal->GetRegionLocation(hRegion, nullptr, nullptr, &iRegionWidth, &iRegionHeight);
-                if (iLocalCol < iRegionWidth && iLocalRow < iRegionHeight)
-                {
-                    // Got a hit
-                    hTargetRegion = hRegion;
+                INT iCol, iRow, iWidth, iHeight;
 
-                    // Go down and restart
-                    hRegion = m_lpGuiTerminal->GetChildFirstRegion(hRegion);
-                    continue;
+                if (m_lpGuiTerminal->ConvertToRegionCoordinates(hRegion, sEvent.iCol, sEvent.iRow, &iCol, &iRow) != FALSE)
+                {
+                    m_lpGuiTerminal->GetRegionLocation(hRegion, nullptr, nullptr, &iWidth, &iHeight);
+                    if (iCol < 0 || iRow < 0 || iCol >= iWidth || iRow >= iHeight)
+                    {
+                        continue;
+                    }
+                    GuiTerminal::RegionHandle hChild = self(self, m_lpGuiTerminal->GetChildFirstRegion(hRegion));
+                    return hChild ? hChild : hRegion;
                 }
             }
-
-            hRegion = m_lpGuiTerminal->GetNextRegion(hRegion);
-        }
+            return nullptr;
+        };
+        hTargetRegion = FindHit(FindHit, m_lpGuiTerminal->GetFirstRegion());
     }
 
     // Raise event

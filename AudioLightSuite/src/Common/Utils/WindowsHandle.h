@@ -9,10 +9,7 @@ class CWindowsHandle
 {
 public:
     CWindowsHandle() noexcept = default;
-    explicit CWindowsHandle(_In_ HANDLE hHandle) noexcept :
-        m_hHandle(hHandle)
-    {
-    }
+    explicit CWindowsHandle(_In_ HANDLE hHandle) noexcept : m_hHandle(hHandle) {}
 
     CWindowsHandle(_In_ const CWindowsHandle &) = delete;
     CWindowsHandle(_Inout_ CWindowsHandle &&) = delete;
@@ -26,7 +23,7 @@ public:
     CWindowsHandle &operator=(_Inout_ CWindowsHandle &&) = delete;
 
     // Replace the owned CloseHandle-compatible handle.
-    VOID Attach(_In_ HANDLE hHandle) noexcept
+    VOID Attach(_In_opt_ HANDLE hHandle) noexcept
     {
         if (m_hHandle != hHandle)
         {

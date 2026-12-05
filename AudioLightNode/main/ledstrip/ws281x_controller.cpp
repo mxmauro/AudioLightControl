@@ -411,12 +411,14 @@ static void ws281xTask(Task_t task, void* arg)
 {
     Controller_t* controller = static_cast<Controller_t*>(arg);
     RGBColor8_t target = {};
+    const RGBColor8_t initialColor = {0xFFU, 0xFFU, 0xFFU};
     bool fadeActive = false;
     TickType_t fadeStartTick = 0;
     uint32_t fadeTimeMs = 0;
 
     taskSignalContinue(task);
 
+    fillColor(controller, &initialColor);
     applyFrame(controller);
     while (!taskShouldQuit(task))
     {

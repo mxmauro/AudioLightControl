@@ -7,8 +7,7 @@
 
 // -----------------------------------------------------------------------------
 
-static USHORT InterpolateColorComponent(_In_ USHORT uFirst, _In_ USHORT uSecond, _In_ SIZE_T nNumerator,
-                                        _In_ SIZE_T nDenominator) noexcept;
+static USHORT InterpolateColorComponent(_In_ USHORT uFirst, _In_ USHORT uSecond, _In_ SIZE_T nNumerator, _In_ SIZE_T nDenominator) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -36,7 +35,7 @@ VOID CBandSpectrumAudioProcessor::TimerTick() noexcept
 }
 
 VOID CBandSpectrumAudioProcessor::GetRGBStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors,
-                                                     _In_ SIZE_T nColorCount) const noexcept
+                                                    _In_ SIZE_T nColorCount) const noexcept
 {
     float afBandRmsNorm[CAudioAnalyzer::BAND_COUNT];
 
@@ -65,9 +64,9 @@ HRESULT CBandSpectrumAudioProcessor::OnPostAttachEvent() noexcept
     return S_OK;
 }
 
-CBaseAudioProcessor::RGB CBandSpectrumAudioProcessor::GetStripColor(
-    _In_ SIZE_T nColorIndex, _In_ SIZE_T nColorCount,
-    _In_reads_(CAudioAnalyzer::BAND_COUNT) const float afBandRmsNorm[]) noexcept
+CBaseAudioProcessor::RGB CBandSpectrumAudioProcessor::GetStripColor(_In_ SIZE_T nColorIndex, _In_ SIZE_T nColorCount,
+                                                                    _In_reads_(CAudioAnalyzer::BAND_COUNT)
+                                                                        const float afBandRmsNorm[]) noexcept
 {
     CBaseAudioProcessor::RGB sFirstColor;
     CBaseAudioProcessor::RGB sSecondColor;
@@ -99,12 +98,10 @@ CBaseAudioProcessor::RGB CBandSpectrumAudioProcessor::GetStripColor(
 
 // -----------------------------------------------------------------------------
 
-static USHORT InterpolateColorComponent(_In_ USHORT uFirst, _In_ USHORT uSecond, _In_ SIZE_T nNumerator,
-                                        _In_ SIZE_T nDenominator) noexcept
+static USHORT InterpolateColorComponent(_In_ USHORT uFirst, _In_ USHORT uSecond, _In_ SIZE_T nNumerator, _In_ SIZE_T nDenominator) noexcept
 {
     const UINT64 ullFirstWeight = nDenominator - nNumerator;
-    const UINT64 ullComponent = static_cast<UINT64>(uFirst) * ullFirstWeight +
-                              static_cast<UINT64>(uSecond) * nNumerator + nDenominator / 2;
+    const UINT64 ullComponent = static_cast<UINT64>(uFirst) * ullFirstWeight + static_cast<UINT64>(uSecond) * nNumerator + nDenominator / 2;
 
     return static_cast<USHORT>(ullComponent / nDenominator);
 }
@@ -131,41 +128,41 @@ VOID CBandSpectrumAudioProcessor::HueToRGB(_In_ float fHueDegrees, _Out_ float &
 
     switch (ulSector)
     {
-        case 0:
-            fRed = 1.0f;
-            fGreen = fFraction;
-            fBlue = 0.0f;
-            break;
+    case 0:
+        fRed = 1.0f;
+        fGreen = fFraction;
+        fBlue = 0.0f;
+        break;
 
-        case 1:
-            fRed = 1.0f - fFraction;
-            fGreen = 1.0f;
-            fBlue = 0.0f;
-            break;
+    case 1:
+        fRed = 1.0f - fFraction;
+        fGreen = 1.0f;
+        fBlue = 0.0f;
+        break;
 
-        case 2:
-            fRed = 0.0f;
-            fGreen = 1.0f;
-            fBlue = fFraction;
-            break;
+    case 2:
+        fRed = 0.0f;
+        fGreen = 1.0f;
+        fBlue = fFraction;
+        break;
 
-        case 3:
-            fRed = 0.0f;
-            fGreen = 1.0f - fFraction;
-            fBlue = 1.0f;
-            break;
+    case 3:
+        fRed = 0.0f;
+        fGreen = 1.0f - fFraction;
+        fBlue = 1.0f;
+        break;
 
-        case 4:
-            fRed = fFraction;
-            fGreen = 0.0f;
-            fBlue = 1.0f;
-            break;
+    case 4:
+        fRed = fFraction;
+        fGreen = 0.0f;
+        fBlue = 1.0f;
+        break;
 
-        default:
-            fRed = 1.0f;
-            fGreen = 0.0f;
-            fBlue = 1.0f - fFraction;
-            break;
+    default:
+        fRed = 1.0f;
+        fGreen = 0.0f;
+        fBlue = 1.0f - fFraction;
+        break;
     }
 }
 
@@ -178,21 +175,24 @@ VOID CBandSpectrumAudioProcessor::GetBandLevels(_Out_writes_(CAudioAnalyzer::BAN
 
 VOID CBandSpectrumAudioProcessor::RenderStripPreview() noexcept
 {
+    static constexpr INT OUTPUT_LABEL_WIDTH = 8;
     float afBandRmsNorm[CAudioAnalyzer::BAND_COUNT];
     const INT iWidth = GetClientWidth();
+    const INT iStripWidth = (std::max)(0, iWidth - OUTPUT_LABEL_WIDTH);
 
     if ((!m_lpTerminalControl) || (!GetClientRegionHandle()) || iWidth < 1)
     {
         return;
     }
 
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[38;2;255;200;120mOutput: \x1b[0m");
     GetBandLevels(afBandRmsNorm);
-    for (INT iColumn = 0; iColumn < iWidth; iColumn++)
+    for (INT iColumn = 0; iColumn < iStripWidth; iColumn++)
     {
-        const CBaseAudioProcessor::RGB sColor = GetStripColor(static_cast<SIZE_T>(iColumn), static_cast<SIZE_T>(iWidth),
-                                                               afBandRmsNorm);
+        const CBaseAudioProcessor::RGB sColor =
+            GetStripColor(static_cast<SIZE_T>(iColumn), static_cast<SIZE_T>(iStripWidth), afBandRmsNorm);
 
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;%u;%u;%um \x1b[0m", iColumn + 1,
-                                         sColor.uRed >> 8, sColor.uGreen >> 8, sColor.uBlue >> 8);
+        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;%u;%u;%um \x1b[0m",
+                                         iColumn + OUTPUT_LABEL_WIDTH + 1, sColor.uRed >> 8, sColor.uGreen >> 8, sColor.uBlue >> 8);
     }
 }

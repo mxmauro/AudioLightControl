@@ -26,6 +26,6 @@ Board-specific GPIO availability remains firmware-controlled and is reported as 
 
 ## iot-comm.js package note
 
-The frontend uses the local `mxmauro-iot-comm.js-0.4.0.tgz` package for secure sessions, user management, OTA, generic reboot, and
+The frontend uses the npm package `@mxmauro/iot-comm.js` for secure sessions, user management, OTA, generic reboot, and
 the unauthenticated version probe. AudioLightNode input, lighting, hostname, and raw-lighting protocol codecs live in the frontend's
-`src/lib/audiolight/` module. A device must identify itself as AudioLightNode and report v0.2.0 or later before authentication.
+`src/core/audiolight/` module. A device must identify itself as AudioLightNode and report v0.2.0 or later before authentication.

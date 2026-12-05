@@ -11,13 +11,12 @@
 
 // -----------------------------------------------------------------------------
 
-enum class ManualColorActionType_t
-{
+typedef enum class ManualColorActionType_e {
     SetFixedPaletteColor,
     IncreaseBrightness,
     DecreaseBrightness,
     ReturnToAutomaticMode,
-};
+} ManualColorActionType_t;
 
 typedef struct ManualColorAction_s {
     ManualColorActionType_t eType{ ManualColorActionType_t::SetFixedPaletteColor };
@@ -76,7 +75,8 @@ protected:
 protected:
     const CAudioProcessors &m_cAudioProcessors;
 
-    struct {
+    struct
+    {
         CMutex cMutex;
         WCHAR szTextW[128]{ L"Disconnected" };
         SIZE_T nTextLen{ 12 };

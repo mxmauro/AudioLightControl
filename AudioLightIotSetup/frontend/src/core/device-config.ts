@@ -37,7 +37,7 @@ export type DmxFixture = Omit<ProtocolDmxFixture, 'coloring'> & { coloring: DmxC
 export type DeviceConfiguration =
 	| { output: 'rgb5050'; redGpio: number; greenGpio: number; blueGpio: number; activeLow: boolean }
 	| { output: 'dmx'; txGpio: number; fixtures: DmxFixture[] }
-	| { output: 'ws281x'; dataGpio: number; mirrorGpio: number; ledCount: number };
+	| { output: 'ws281x'; dataGpio: number; mirrorGpio?: number; ledCount: number };
 
 export const DMX_SPECIAL_CHANNELS: readonly DmxSpecialChannel[] = DMX_SPECIAL_CHANNEL_ENTRIES.map(([channel]) => channel);
 export const isDmxSpecialChannel = (value: unknown): value is DmxSpecialChannel =>

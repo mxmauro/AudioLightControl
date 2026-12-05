@@ -16,8 +16,7 @@ public:
     virtual ~IAudioLightNodeLighting() noexcept = default;
 
     virtual HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
-                                                      _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                                      _In_ SIZE_T nReasonLen) noexcept = 0;
+                                                      _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept = 0;
     virtual VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept = 0;
 };
 
@@ -55,7 +54,7 @@ public:
     CAudioLightNodeDevice &operator=(_Inout_ CAudioLightNodeDevice &&) = delete;
 
     HRESULT SetupCommInfo(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
-                          _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES],
+                          _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES], _In_z_ LPCWSTR szFingerprintW,
                           _In_ BYTE byLightingCount) noexcept;
     HRESULT Subscribe(_In_ BYTE byLightingSlot, _In_ IAudioLightNodeLighting *lpLighting,
                       _Out_ CNodeLightingSubscription &subscription) noexcept;
@@ -64,10 +63,9 @@ public:
 
     BOOL IsConnected() const noexcept;
     HRESULT SendSetColor(_In_ BYTE byLightingSlot, _In_ const CAudioLightNodeClient::SetColorCommand_t &sColor) noexcept;
-    HRESULT SendSetAndFadeToColor(_In_ BYTE byLightingSlot,
-                                  _In_ const CAudioLightNodeClient::SetAndFadeToColorCommand_t &sColor) noexcept;
-    HRESULT SendRawDmxChannelData(_In_ BYTE byLightingSlot, _In_ USHORT nStartChannel,
-                                  _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen) noexcept;
+    HRESULT SendSetAndFadeToColor(_In_ BYTE byLightingSlot, _In_ const CAudioLightNodeClient::SetAndFadeToColorCommand_t &sColor) noexcept;
+    HRESULT SendRawDmxChannelData(_In_ BYTE byLightingSlot, _In_ USHORT nStartChannel, _In_reads_bytes_(nDataLen) LPCVOID lpData,
+                                  _In_ SIZE_T nDataLen) noexcept;
     HRESULT SendRawWs281xRgbData(_In_ BYTE byLightingSlot, _In_ USHORT nFirstLed, _In_ USHORT nLedCount,
                                  _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen) noexcept;
 
@@ -82,8 +80,7 @@ private:
     VOID IotThreadProc() noexcept;
     VOID NotifyConnectionState(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept;
     HRESULT ValidateLightingConfiguration(_In_ const CAudioLightNodeClient::LightingConfig_t &sConfig,
-                                          _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                          _In_ SIZE_T nReasonLen) noexcept;
+                                          _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept;
     VOID OnIotClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason) noexcept;
 
 private:
@@ -93,13 +90,15 @@ private:
     std::vector<Subscriber_t> m_vecSubscribers;
     SIZE_T m_nNextSubscriptionId{ 1 };
 
-    struct {
+    struct
+    {
         CThread cThread;
         CAudioLightNodeClient cClient;
         CWindowsEvent cClientClosedEvent;
         LPWSTR szHostNameW{ nullptr };
         LPSTR szUserNameA{ nullptr };
         BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES]{};
+        WCHAR szFingerprintW[65]{};
         BYTE byLightingCount{ 0 };
     } m_sIot{};
 

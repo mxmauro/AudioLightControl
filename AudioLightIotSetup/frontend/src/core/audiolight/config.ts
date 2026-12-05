@@ -19,7 +19,7 @@ export type InputConfig = { resetGpio?: number; irGpio?: number };
 export type DmxFixture = { type: string; startChannel: number; coloring: number[] };
 export type DmxLightingConfig = { type: 'dmx'; txGpio: number; fixtures: DmxFixture[] };
 export type Rgb5050LightingConfig = { type: 'rgb5050'; redGpio: number; greenGpio: number; blueGpio: number; activeLow: boolean };
-export type Ws281xLightingConfig = { type: 'ws281x'; dataGpio: number; mirrorGpio: number; ledCount: number };
+export type Ws281xLightingConfig = { type: 'ws281x'; dataGpio: number; mirrorGpio?: number; ledCount: number };
 export type LightingConfig = (DmxLightingConfig | Rgb5050LightingConfig | Ws281xLightingConfig)[];
 export type LightingTarget = 0 | 1 | typeof LIGHTING_TARGET_ALL | undefined;
 export type ConfigurationValidationSource = 'input' | 'lighting';
@@ -126,7 +126,7 @@ export const decodeLightingConfig = (data: InputBuffer): LightingConfig => {
 			config.push({ type: 'rgb5050', redGpio, greenGpio, blueGpio, activeLow: activeLow === 1 });
 		} else if (type === 3) {
 			const dataGpio = decodeLightingGpio(reader.byte());
-			const mirrorGpio = decodeLightingGpio(reader.byte());
+			const mirrorGpio = decodeOptionalGpio(reader.byte());
 			const ledCount = reader.uint16();
 			config.push({ type: 'ws281x', dataGpio, mirrorGpio, ledCount });
 		} else {
@@ -157,7 +157,7 @@ export const encodeLightingConfig = (config: LightingConfig): ArrayBuffer => {
 		} else if (output.type === 'rgb5050') {
 			bytes.push(2, output.redGpio, output.greenGpio, output.blueGpio, output.activeLow ? 1 : 0);
 		} else {
-			bytes.push(3, output.dataGpio, output.mirrorGpio);
+			bytes.push(3, output.dataGpio, encodeOptionalGpio(output.mirrorGpio));
 			writeUint16(bytes, output.ledCount);
 		}
 	}
@@ -327,7 +327,9 @@ const validateLightingOutput = (
 		}
 	} else if (output.type === 'ws281x') {
 		claimGpio(errors, usedGpios, 'lighting', `${base}.dataGpio`, output.dataGpio, `WS281x output ${index + 1}`);
-		claimGpio(errors, usedGpios, 'lighting', `${base}.mirrorGpio`, output.mirrorGpio, `WS281x output ${index + 1}`);
+		if (output.mirrorGpio !== undefined) {
+			claimGpio(errors, usedGpios, 'lighting', `${base}.mirrorGpio`, output.mirrorGpio, `WS281x output ${index + 1}`);
+		}
 		if (!integerInRange(output.ledCount, 1, WS281X_MAX_LEDS)) {
 			errors.push(
 				new ConfigurationValidationError('lighting', `${base}.ledCount`, `WS281x LED count must be between 1 and ${WS281X_MAX_LEDS}.`)

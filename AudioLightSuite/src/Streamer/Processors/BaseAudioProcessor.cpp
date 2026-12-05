@@ -9,12 +9,12 @@
 static BYTE ScaleOutputLevelToByte(_In_ USHORT uValue) noexcept;
 static INT ScalePositionToDegrees(_In_ SHORT iValue) noexcept;
 static INT ScaleDimmerToPercent(_In_ USHORT uValue) noexcept;
-static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
-                                 _In_ INT iWidth, _In_ INT iRow, _In_z_ LPCWSTR szLabelW, _In_ COLORREF crColor) noexcept;
+static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion, _In_ INT iWidth,
+                                 _In_ INT iRow, _In_z_ LPCWSTR szLabelW, _In_ COLORREF crColor) noexcept;
 static VOID RenderCompactWhiteStrobeOutput(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
                                            _In_ INT iWidth, _In_ INT iRow, _In_ USHORT uWhite, _In_ BOOL bStrobe) noexcept;
-static VOID RenderDimmerOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
-                                  _In_ INT iWidth, _In_ INT iRow, _In_ USHORT uDimmer) noexcept;
+static VOID RenderDimmerOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion, _In_ INT iWidth,
+                                  _In_ INT iRow, _In_ USHORT uDimmer) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -82,9 +82,9 @@ VOID CBaseAudioProcessor::RenderOutputView() noexcept
     {
         const RGB sColor = GetRGBColor();
 
-        RenderSolidOutputBar(m_lpTerminalControl, GetClientRegionHandle(), iWidth, iRow, L"RGB: ",
-                             RGB(ScaleOutputLevelToByte(sColor.uRed), ScaleOutputLevelToByte(sColor.uGreen),
-                                 ScaleOutputLevelToByte(sColor.uBlue)));
+        RenderSolidOutputBar(
+            m_lpTerminalControl, GetClientRegionHandle(), iWidth, iRow, L"RGB: ",
+            RGB(ScaleOutputLevelToByte(sColor.uRed), ScaleOutputLevelToByte(sColor.uGreen), ScaleOutputLevelToByte(sColor.uBlue)));
         iRow++;
     }
     if (HasWhiteColor() != FALSE)
@@ -97,8 +97,7 @@ VOID CBaseAudioProcessor::RenderOutputView() noexcept
         {
             const BYTE byWhite = ScaleOutputLevelToByte(GetWhiteColor());
 
-            RenderSolidOutputBar(m_lpTerminalControl, GetClientRegionHandle(), iWidth, iRow, L"White: ",
-                                 RGB(byWhite, byWhite, byWhite));
+            RenderSolidOutputBar(m_lpTerminalControl, GetClientRegionHandle(), iWidth, iRow, L"White: ", RGB(byWhite, byWhite, byWhite));
         }
         iRow++;
     }
@@ -126,13 +125,11 @@ VOID CBaseAudioProcessor::RenderOutputView() noexcept
         }
         else if (HasPan() != FALSE)
         {
-            m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1HPan: %4d\xb0", iRow,
-                                             ScalePositionToDegrees(GetPan()));
+            m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1HPan: %4d\xb0", iRow, ScalePositionToDegrees(GetPan()));
         }
         else
         {
-            m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1HTilt: %4d\xb0", iRow,
-                                             ScalePositionToDegrees(GetTilt()));
+            m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1HTilt: %4d\xb0", iRow, ScalePositionToDegrees(GetTilt()));
         }
         iRow++;
     }
@@ -194,8 +191,8 @@ static INT ScaleDimmerToPercent(_In_ USHORT uValue) noexcept
     return static_cast<INT>((static_cast<UINT32>(uValue) * 100U + 32767U) / 65535U);
 }
 
-static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
-                                 _In_ INT iWidth, _In_ INT iRow, _In_z_ LPCWSTR szLabelW, _In_ COLORREF crColor) noexcept
+static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion, _In_ INT iWidth,
+                                 _In_ INT iRow, _In_z_ LPCWSTR szLabelW, _In_ COLORREF crColor) noexcept
 {
     const INT iLabelWidth = static_cast<INT>(wcslen(szLabelW));
 
@@ -206,9 +203,8 @@ static VOID RenderSolidOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _
         return;
     }
 
-    lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[38;2;255;200;120m%ls\x1b[48;2;%u;%u;%um%*ls\x1b[0m", iRow,
-                                    szLabelW, GetRValue(crColor), GetGValue(crColor), GetBValue(crColor),
-                                    iWidth - iLabelWidth, L"");
+    lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[38;2;255;200;120m%ls\x1b[48;2;%u;%u;%um%*ls\x1b[0m", iRow, szLabelW,
+                                   GetRValue(crColor), GetGValue(crColor), GetBValue(crColor), iWidth - iLabelWidth, L"");
 }
 
 static VOID RenderCompactWhiteStrobeOutput(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
@@ -225,12 +221,12 @@ static VOID RenderCompactWhiteStrobeOutput(_In_ GuiTerminal::Control *lpTerminal
     lpTerminalControl->PrintRegion(hRegion,
                                    L"\x1b[%d;1H\x1b[38;2;255;200;120mWhite: \x1b[48;2;%u;%u;%um%*ls\x1b[0m  "
                                    L"\x1b[38;2;255;200;120mStrobe: \x1b[48;2;%u;%u;%um%*ls\x1b[0m",
-                                   iRow, byWhite, byWhite, byWhite, iWhiteBarWidth, L"", byStrobe, byStrobe, byStrobe,
-                                   iStrobeBarWidth, L"");
+                                   iRow, byWhite, byWhite, byWhite, iWhiteBarWidth, L"", byStrobe, byStrobe, byStrobe, iStrobeBarWidth,
+                                   L"");
 }
 
-static VOID RenderDimmerOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion,
-                                  _In_ INT iWidth, _In_ INT iRow, _In_ USHORT uDimmer) noexcept
+static VOID RenderDimmerOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, _In_ GuiTerminal::RegionHandle hRegion, _In_ INT iWidth,
+                                  _In_ INT iRow, _In_ USHORT uDimmer) noexcept
 {
     const INT iPercent = ScaleDimmerToPercent(uDimmer);
     const INT iLabelWidth = 13;
@@ -246,7 +242,6 @@ static VOID RenderDimmerOutputBar(_In_ GuiTerminal::Control *lpTerminalControl, 
 
     iBarWidth = iWidth - iLabelWidth;
     iFilledWidth = (iBarWidth * iPercent + 50) / 100;
-    lpTerminalControl->PrintRegion(hRegion,
-                                   L"\x1b[%d;1H\x1b[97mDimmer: %3d%% \x1b[48;2;255;215;0m%*ls\x1b[48;2;48;48;48m%*ls\x1b[0m",
-                                   iRow, iPercent, iFilledWidth, L"", iBarWidth - iFilledWidth, L"");
+    lpTerminalControl->PrintRegion(hRegion, L"\x1b[%d;1H\x1b[97mDimmer: %3d%% \x1b[48;2;255;215;0m%*ls\x1b[48;2;48;48;48m%*ls\x1b[0m", iRow,
+                                   iPercent, iFilledWidth, L"", iBarWidth - iFilledWidth, L"");
 }

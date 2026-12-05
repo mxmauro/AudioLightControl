@@ -2,7 +2,7 @@
 
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
-#include "..\AppConfig.h"
+#include "..\Config\AppConfig.h"
 #include "..\Effects\LightingEffects.h"
 #include "Utils\RwMutex.h"
 #include <vector>
@@ -43,8 +43,7 @@ public:
     }
 
     HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
-                                               _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                               _In_ SIZE_T nReasonLen) noexcept final;
+                                              _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept final;
     VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept final;
     BOOL SupportsManualColorActions() const noexcept final
     {
@@ -85,5 +84,6 @@ private:
     CNodeLightingSubscription m_cNodeSubscription;
 
     CRwMutex m_cCurrentStateRwMutex;
+    CMutex m_cCommandMutex;
     CurrentState_t m_sCurrentState{};
 };

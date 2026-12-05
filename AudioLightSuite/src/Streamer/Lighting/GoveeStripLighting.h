@@ -2,7 +2,7 @@
 
 #include "BaseLighting.h"
 #include "..\Devices\GoveeStripDevice.h"
-#include "..\AppConfig.h"
+#include "..\Config\AppConfig.h"
 #include "..\Effects\LightingEffects.h"
 #include <string>
 #include <vector>
@@ -89,7 +89,8 @@ private:
     CLightingEffectDirector m_cEffectDirector;
 
     CMutex m_cManualColorMutex;
-    struct {
+    struct
+    {
         BOOL bFixedIsActive{ FALSE };
         BYTE uRed{ 0 };
         BYTE uGreen{ 0 };

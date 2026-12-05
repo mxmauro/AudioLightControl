@@ -1,27 +1,28 @@
 ---
 name: windows-cpp-style
-description: Apply a Win32-aware C and C++ style when editing handwritten native Windows source or headers while preserving local SDK conventions.
+description: Apply AudioLightSuite native C and C++ styling and Windows conventions to all handwritten first-party code.
 ---
 
-# Windows C/C++ Style
+# AudioLightSuite C and C++ Style
 
-Use this skill for handwritten native Windows C or C++ source and headers. Local `AGENTS.md`, `.editorconfig`, `.gitattributes`, and surrounding first-party code decide naming, encoding, line endings, and API conventions.
+Apply these rules to existing first-party code in scope and all new code. Explicit user instructions take precedence. Preserve behavior, ABI, ownership, synchronization, exception safety and generated or third-party code. Use the repository's UTF-8, CRLF, four-space indentation and 140-column conventions.
 
-## Layout and declarations
+## Braces and layout
 
-- Use the repository's established indentation, encoding, and line endings. In the absence of local rules, use four spaces, a final newline, no trailing whitespace, and practical lines of at most 140 characters.
-- Use Allman braces for declarations and control flow where the repository follows that style. Always brace `if`, `else`, `for`, `while`, and `do` bodies. Preserve same-line `typedef struct` or `typedef enum` forms where established.
-- Keep namespaces, blank lines, wrapping, `switch` labels, separator comments, include order, and file-local helper placement consistent with adjacent code.
-- Prefer explicit types; use `auto` only where the deduced type is clear and matches local practice. Initialize variables at declaration or immediately before first use, and prefer early validation/failure returns.
+- Put the opening brace of a named namespace on the namespace line. Discourage unnamed namespaces; use file-local static functions where appropriate without changing linkage or creating symbol collisions.
+- Follow adjacent code for switch label indentation. Use Allman braces for functions, classes, and control-flow blocks and always brace control-flow bodies. Put lambda opening braces on a new line; discourage single-line lambdas.
+- Use `typedef struct name_s { ... } name;` and `typedef enum name_e { ... } name;` including scoped enums and any established `_t` alias suffix. Windows uppercase tags and pointer aliases, such as `typedef struct _MYSTRUCT { ... } MYSTRUCT, *LPMYSTRUCT;`, are permitted. Put the opening brace on the declaration line for these typedefs.
+- At file scope order sections as includes and defines; constants; typedefs, structs and enums; variables; declarations of file-local static functions; public functions; class method implementations (public, protected, then private); and file-local static implementations. Separate sections with `// -----------------------------------------------------------------------------`. When a declaration depends on another declaration, place it where required. Headers and inline implementations may contain implementations alongside declarations.
+- Put local variable declarations at the start of their block. Prefer initialization by assignment in the executable part of the block, except simple integer, boolean or enum initializers that do not call functions. Keep required constructor, reference, const and RAII initialization at its original semantic point; introduce a nested scope when necessary to preserve lifetime or failure behavior.
 
-## Windows conventions
+## Declarations and names
 
-- Follow the codebase's established Win32 types and APIs. When it uses `HRESULT`, `BOOL`, SAL annotations, COM patterns, or wide-character APIs, preserve the associated success/failure and ownership conventions.
-- Preserve local class, type, member, parameter, and variable naming, including Hungarian prefixes and legacy SDK patterns. Do not rename established symbols merely to modernize them.
-- Retain API qualifiers and ABI-relevant details such as `extern "C"`, `noexcept`, calling conventions, packed layouts, bitfields, deleted operations, and binary-compatible public declarations unless the task explicitly changes the interface.
+- Add correct SAL annotations to parameters, including declarations, definitions, callbacks and lambdas. Match buffer lengths, optionality and input/output behavior; do not change calling conventions, ABI or public semantics.
+- Use Hungarian notation for Windows code. Prefix C++ instance members with `m_` on all targets. Preserve external API names and ABI where renaming would break compatibility; update internal uses consistently.
+- Prefer explicit types. Use `auto` for iterators when spelling the type would be hard to read, or when the type cannot reasonably be named (such as a lambda closure).
+- For this project, use `TranslateToHresult` for exception translation where possible. Prefer small translated operations over broad try/catch blocks, while preserving cleanup, locking, error propagation, callback behavior and exception guarantees. Retain a catch where translation would change behavior.
 
-## Expressions and comments
+## Enforcement
 
-- Use parentheses where they clarify precedence, especially mixed `&&`/`||` chains or unary negation in a larger expression; avoid mechanical redundant grouping.
-- Write sparse functional comments that explain ownership, constraints, intent, or section purpose. Do not narrate obvious statements.
-- Match the surrounding file and avoid style-only rewrites outside the code directly touched by the task.
+- Audit the full requested scope, not just formatter output. Check both existing and newly written code against these rules and `.editorconfig`. If a formatter conflicts with these explicit rules, these rules win.
+- Preserve pre-existing user changes. Validate with the affected MSVC projects and targeted tests, and report any rules or files not fully addressed.

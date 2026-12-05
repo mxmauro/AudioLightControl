@@ -17,7 +17,8 @@ class CHttpClient
 public:
     typedef std::shared_ptr<std::vector<BYTE>> CResponseBody;
 
-    typedef std::function<VOID(_In_ const BYTE* /*lpData*/, _In_ SIZE_T /*nDataLen*/, _In_ BOOL /*bIsText*/)> WsDataReceivedCallback;
+    typedef std::function<VOID(_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText)>
+        WsDataReceivedCallback;
     typedef std::function<VOID(_In_ USHORT /*nCode*/, _In_opt_z_ LPCSTR /*szReasonA*/)> WsClosedCallback;
     typedef std::function<VOID(_In_ HRESULT /*hRes*/, _In_ BOOL /*bReadOperation*/)> WsErrorCallback;
 
@@ -81,9 +82,8 @@ private:
     BOOL Cleanup(_In_ BOOL bLeaveResponse) noexcept;
     VOID WaitForCleanupCompletion() noexcept;
 
-    static VOID CALLBACK StaticAsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD_PTR dwContext,
-                                             _In_ DWORD dwInternetStatus, _In_ LPVOID lpvStatusInformation,
-                                             _In_ DWORD dwStatusInformationLength) noexcept;
+    static VOID CALLBACK StaticAsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD_PTR dwContext, _In_ DWORD dwInternetStatus,
+                                             _In_ LPVOID lpvStatusInformation, _In_ DWORD dwStatusInformationLength) noexcept;
     VOID OnHandleClosingCallback(_In_ HINTERNET hInternet) noexcept;
     VOID AsyncCallback(_In_ HINTERNET hInternet, _In_ DWORD dwInternetStatus, _In_ LPVOID lpvStatusInformation,
                        _In_ DWORD dwStatusInformationLength, _Inout_ DelayedCallCallback_t *lpDcc) noexcept;

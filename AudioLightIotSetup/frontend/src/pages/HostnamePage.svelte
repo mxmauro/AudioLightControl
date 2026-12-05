@@ -1,7 +1,9 @@
 <script lang="ts">
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import type { AudioLightClient } from '../lib/audiolight/client';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import SaveIcon from '@lucide/svelte/icons/save';
+import ServerCogIcon from '@lucide/svelte/icons/server-cog';
+import type { AudioLightClient } from '../core/audiolight/client';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 let { client, onnotice }: { client: AudioLightClient; onnotice: (notice: Notice) => void } = $props();
 let hostname = $state('');
@@ -33,7 +35,9 @@ const save = async (): Promise<void> => {
 
 <form class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4" onsubmit={preventSubmit}>
 	<header>
-		<h1 class="text-base font-semibold text-primary-600-400">Device mDNS hostname</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<ServerCogIcon class="shrink-0 text-primary-500" />Device mDNS hostname
+		</h1>
 	</header>
 	<hr class="border-primary-600-400">
 	<div class="space-y-2">
@@ -57,6 +61,9 @@ const save = async (): Promise<void> => {
 		{#if busy}
 			<span class="mr-auto flex items-center gap-2 text-sm" role="status"><RefreshCwIcon class="spin-360" />Saving hostname…</span>
 		{/if}
-		<button class="btn preset-filled-primary-500" type="button" disabled={busy} onclick={() => void save()}>Save hostname</button>
+		<button class="btn preset-filled-primary-500" type="button" disabled={busy} onclick={() => void save()}>
+			<SaveIcon />
+			Save hostname
+		</button>
 	</footer>
 </form>

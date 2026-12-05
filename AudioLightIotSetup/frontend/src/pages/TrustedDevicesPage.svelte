@@ -1,9 +1,11 @@
 <script lang="ts">
+import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 import CircleXIcon from '@lucide/svelte/icons/circle-x';
+import FingerprintIcon from '@lucide/svelte/icons/fingerprint';
 import { Pagination } from '@skeletonlabs/skeleton-svelte';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
 import FingerprintValue from '../components/FingerprintValue.svelte';
-import { forgetTrustedFingerprint, getTrustedDevices, type TrustedDevice } from '../lib/session';
+import { forgetTrustedFingerprint, getTrustedDevices, type TrustedDevice } from '../core/session';
 
 const DEVICES_PER_PAGE = 8;
 
@@ -36,7 +38,9 @@ const setPage = (details: { page: number }): void => {
 <main class="mx-auto flex h-full min-h-0 max-w-5xl items-center overflow-y-auto p-4 md:p-8">
 	<section class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4">
 		<header>
-			<h1 class="text-base font-semibold text-primary-600-400">Trusted Devices</h1>
+			<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+				<FingerprintIcon class="shrink-0 text-primary-500" aria-hidden="true" />Trusted Devices
+			</h1>
 		</header>
 		<hr class="border-primary-600-400">
 		{#if devices.length === 0}
@@ -97,7 +101,7 @@ const setPage = (details: { page: number }): void => {
 			{/if}
 		{/if}
 		<footer class="form-actions">
-			<button class="btn preset-filled-surface-500" type="button" onclick={onback}>Back to connection</button>
+			<button class="btn preset-filled-surface-500" type="button" onclick={onback}><ArrowLeftIcon /> Back to connection</button>
 		</footer>
 	</section>
 </main>

@@ -1,12 +1,15 @@
 <script lang="ts">
-import CirclePlusIcon from '@lucide/svelte/icons/circle-plus';
-import CircleXIcon from '@lucide/svelte/icons/circle-x';
+import LayersIcon from '@lucide/svelte/icons/layers';
+import PlusIcon from '@lucide/svelte/icons/plus';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import SaveIcon from '@lucide/svelte/icons/save';
+import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+import Trash2Icon from '@lucide/svelte/icons/trash-2';
 import { tick } from 'svelte';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
-import { DMX_SPECIAL_CHANNELS, type DmxColoring, isDmxSpecialChannel } from '../lib/device-config';
-import { type DmxFixturePreset, dmxFixtureManager, normalizeFixture, normalizeFixtureType } from '../lib/dmx/fixture-manager';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import { DMX_SPECIAL_CHANNELS, type DmxColoring, isDmxSpecialChannel } from '../core/device-config';
+import { type DmxFixturePreset, dmxFixtureManager, normalizeFixture, normalizeFixtureType } from '../core/dmx/fixture-manager';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 const EMPTY_FIXTURE: DmxFixturePreset = { type: '', coloring: ['Color.Red'] };
 
@@ -310,7 +313,11 @@ const sameType = (left: string | null, right: string): boolean => {
 
 <form class="card bg-surface-100-900 mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-4 p-4" onsubmit={preventSubmit}>
 	<header class="flex items-start justify-between gap-3">
-		<div><h1 class="text-base font-semibold text-primary-600-400">DMX Fixtures editor</h1></div>
+		<div>
+			<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+				<SlidersHorizontalIcon class="shrink-0 text-primary-500" />DMX Fixtures editor
+			</h1>
+		</div>
 		<button
 			class="btn btn-icon shrink-0 !border-0 !bg-transparent text-warning-500 hover:!bg-transparent hover:text-warning-400 active:!bg-transparent active:text-warning-600"
 			type="button"
@@ -330,17 +337,19 @@ const sameType = (left: string | null, right: string): boolean => {
 	{:else}
 		<div class="grid min-h-0 flex-1 gap-4 md:items-stretch md:grid-cols-[12rem_auto_minmax(0,1fr)]">
 			<div class="flex min-h-0 min-w-0 flex-col">
-				<div class="mb-2 flex items-center gap-2">
-					<span class="label-text pl-1 text-surface-950-50">Fixtures</span>
+				<div class="mb-2 flex items-center justify-between gap-2">
+					<span class="label-text flex items-center gap-2 pl-1 font-semibold text-surface-950-50"
+						><LayersIcon class="size-4 text-primary-500" />Fixtures</span
+					>
 					<button
-						class="btn btn-icon-sm shrink-0 !border-0 !bg-transparent !p-0 text-white hover:!bg-transparent hover:text-surface-300 active:!bg-transparent active:text-surface-400"
+						class="btn btn-sm add-action !px-2 !py-0 text-xs"
 						type="button"
 						disabled={saving}
 						aria-label="Add preset"
 						title="Add preset"
 						onclick={() => requestAction({ type: 'new' })}
 					>
-						<CirclePlusIcon />
+						<PlusIcon class="size-3.5" aria-hidden="true" />Add
 					</button>
 				</div>
 				<ul bind:this={fixtureList} class="min-h-0 flex-1 space-y-1 overflow-y-auto" aria-label="Predefined DMX fixtures">
@@ -367,7 +376,7 @@ const sameType = (left: string | null, right: string): boolean => {
 									title="Remove fixture"
 									onclick={() => requestAction({ type: 'delete', index })}
 								>
-									<CircleXIcon />
+									<Trash2Icon />
 								</button>
 							</div>
 						</li>
@@ -381,23 +390,24 @@ const sameType = (left: string | null, right: string): boolean => {
 					<input class="input" value={draft.type} disabled={saving} oninput={(event) => updateType(event.currentTarget.value)}></label
 				>
 				<div class="mt-4 flex min-h-0 flex-1 flex-col gap-2">
-					<div class="flex items-center gap-3">
-						<span class="label-text text-surface-950-50">Channel mappings</span>
+					<div class="flex items-center justify-between gap-2">
+						<span class="label-text flex items-center gap-2 font-semibold text-surface-950-50"
+							><SlidersHorizontalIcon class="size-4 text-primary-500" />Channel mappings</span
+						>
 						<button
-							class="btn btn-icon-sm shrink-0 !border-0 !bg-transparent !p-0 text-white hover:!bg-transparent hover:text-surface-300 active:!bg-transparent active:text-surface-400"
+							class="btn btn-sm add-action !px-2 !py-0 text-xs"
 							type="button"
 							disabled={saving || draft.coloring.length >= 32}
-							aria-label="Add channel"
-							title="Add channel"
+							aria-label="Add channel mapping"
 							onclick={() => void addChannel()}
 						>
-							<CirclePlusIcon />
+							<PlusIcon class="size-3.5" aria-hidden="true" />Add
 						</button>
 					</div>
 					<div bind:this={channelMappingList} class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
 						{#each draft.coloring as coloring, index}
-							<div class="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-3">
-								<span class="pt-2 text-sm">#{index + 1}</span>
+							<div class="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3">
+								<span class="text-center text-sm font-medium text-surface-600-400">#{index + 1}</span>
 								<div class="flex min-w-0 flex-col gap-2 sm:flex-row">
 									<select
 										class="select"
@@ -431,7 +441,7 @@ const sameType = (left: string | null, right: string): boolean => {
 									title="Remove channel"
 									onclick={() => removeChannel(index)}
 								>
-									<CircleXIcon />
+									<Trash2Icon />
 								</button>
 							</div>
 						{/each}
@@ -442,6 +452,7 @@ const sameType = (left: string | null, right: string): boolean => {
 				{/if}
 				<footer class="form-actions mt-5">
 					<button class="btn preset-filled-primary-500" type="button" disabled={saving || !isDirty} onclick={requestSave}>
+						<SaveIcon />
 						Save preset
 					</button>
 				</footer>
@@ -461,6 +472,7 @@ const sameType = (left: string | null, right: string): boolean => {
 {:else if confirmation === 'save-before-action'}
 	<ConfirmationDialog
 		title="Save fixture preset changes"
+		icon="save"
 		summary="Save the current fixture preset before continuing?"
 		busy={saving}
 		oncancel={discardBeforeAction}
@@ -469,6 +481,7 @@ const sameType = (left: string | null, right: string): boolean => {
 {:else if confirmation === 'save-before-leave'}
 	<ConfirmationDialog
 		title="Save fixture preset changes"
+		icon="save"
 		summary="Save the current fixture preset before leaving this page?"
 		busy={saving}
 		oncancel={cancelLeave}

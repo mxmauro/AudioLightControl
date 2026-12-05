@@ -15,4 +15,4 @@ typedef struct CmdLimeParameters_s {
 
 HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) noexcept;
 
-const CmdLimeParameters& GetCmdLimeParameters() noexcept;
+const CmdLimeParameters &GetCmdLimeParameters() noexcept;

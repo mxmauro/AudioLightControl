@@ -16,7 +16,7 @@ const server = await createServer({
 	],
 	appType: 'custom'
 });
-const { protectKey, unprotectKey } = await server.ssrLoadModule('/src/lib/memory-protection.ts');
+const { protectKey, unprotectKey } = await server.ssrLoadModule('/src/core/memory-protection.ts');
 after(async () => {
 	delete globalThis.makeTestStream;
 	await server.close();

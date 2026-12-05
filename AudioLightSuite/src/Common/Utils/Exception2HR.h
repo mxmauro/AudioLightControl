@@ -5,8 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
-template <class F>
-HRESULT TranslateToHresult(F &&f) noexcept
+template <class F> HRESULT TranslateToHresult(F &&f) noexcept
 {
     try
     {

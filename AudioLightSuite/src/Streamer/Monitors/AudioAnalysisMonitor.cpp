@@ -24,15 +24,13 @@ static constexpr float CHART_LABEL_HEIGHT_DIP = 11.0f;
 static constexpr float CHART_BAR_WIDTH_FRACTION = 0.8f;
 
 static const COLORREF aBandColors[CAudioAnalyzer::BAND_COUNT] = {
-    RGB(255, 64, 64), RGB(255, 112, 48), RGB(255, 160, 32), RGB(255, 208, 0),
-    RGB(196, 224, 0), RGB(112, 224, 64), RGB(32, 208, 128), RGB(32, 192, 192),
-    RGB(32, 144, 255), RGB(80, 112, 255), RGB(144, 96, 255), RGB(208, 80, 255),
-    RGB(255, 80, 208), RGB(255, 255, 255)
+    RGB(255, 64, 64),  RGB(255, 112, 48), RGB(255, 160, 32), RGB(255, 208, 0),  RGB(196, 224, 0),  RGB(112, 224, 64), RGB(32, 208, 128),
+    RGB(32, 192, 192), RGB(32, 144, 255), RGB(80, 112, 255), RGB(144, 96, 255), RGB(208, 80, 255), RGB(255, 80, 208), RGB(255, 255, 255)
 };
 
 // -----------------------------------------------------------------------------
 
-struct SPECTROGRAM_STATE {
+typedef struct _SPECTROGRAM_STATE {
     CMutex cHistoryMutex;
     UINT32 ulFftMagnitudeCount{};
     UINT32 ulHistoryCapacity{};
@@ -42,7 +40,7 @@ struct SPECTROGRAM_STATE {
     float fFftMagnitudeFullScale{};
     UINT64 ullHistoryVersion{};
     float afBandRmsNorm[CAudioAnalyzer::BAND_COUNT]{};
-    BOOL bHasBandFrame{FALSE};
+    BOOL bHasBandFrame{ FALSE };
     std::vector<float> vecHistory;
     std::vector<double> vecHistoryEndTimeSec;
 
@@ -54,9 +52,9 @@ struct SPECTROGRAM_STATE {
     Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     UINT32 uiBitmapWidth{};
     UINT32 uiBitmapHeight{};
-    UINT64 ullRenderedHistoryVersion{UINT64_MAX};
+    UINT64 ullRenderedHistoryVersion{ UINT64_MAX };
     std::vector<UINT32> vecPixels;
-};
+} SPECTROGRAM_STATE;
 
 // -----------------------------------------------------------------------------
 
@@ -65,14 +63,13 @@ static VOID DrawBandChart(_In_ GuiTerminal::DrawContext &drawContext, _In_ GuiTe
                           _In_ const std::shared_ptr<SPECTROGRAM_STATE> &spState) noexcept;
 static VOID DrawSpectrogram(_In_ GuiTerminal::DrawContext &drawContext, _In_ GuiTerminal::RegionHandle hRegion,
                             _In_ const std::shared_ptr<SPECTROGRAM_STATE> &spState) noexcept;
-static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawContext,
-                                           _In_ const SPECTROGRAM_STATE &sState) noexcept;
+static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawContext, _In_ const SPECTROGRAM_STATE &sState) noexcept;
 static VOID FormatBandLabel(_In_ UINT32 ulBandIndex, _Out_writes_z_(4) LPWSTR szLabelW) noexcept;
 static VOID ReleaseSpectrogramResources(_In_ const std::shared_ptr<SPECTROGRAM_STATE> &spState) noexcept;
 static VOID SnapshotSpectrogramHistory(_In_ const std::shared_ptr<SPECTROGRAM_STATE> &spState) noexcept;
 static VOID UpdateSpectrogramPixels(_In_ SPECTROGRAM_STATE &sState, _In_ UINT32 uiWidth, _In_ UINT32 uiHeight);
-static float GetInterpolatedSpectrumIntensity(_In_reads_(ulFftMagnitudeCount) const float *lpfSpectrum,
-                                              _In_ UINT32 ulFftMagnitudeCount, _In_ float fBinIndex) noexcept;
+static float GetInterpolatedSpectrumIntensity(_In_reads_(ulFftMagnitudeCount) const float *lpfSpectrum, _In_ UINT32 ulFftMagnitudeCount,
+                                              _In_ float fBinIndex) noexcept;
 static float GetSpectrogramIntensity(_In_ float fMagnitude, _In_ float fFullScaleMagnitude) noexcept;
 static UINT32 GetSpectrogramPixel(_In_ float fIntensity) noexcept;
 static float MelFromHz(_In_ float fHz) noexcept;
@@ -80,22 +77,21 @@ static float HzFromMel(_In_ float fMel) noexcept;
 
 // -----------------------------------------------------------------------------
 
-HRESULT CAudioAnalysisMonitor::Initialize(_In_ UINT32 ulFftMagnitudeCount, _In_ float fFftMagnitudeFullScale,
-                                          _In_ float fSampleRate, _In_ float fSpectralHopDurationSec) noexcept
+HRESULT CAudioAnalysisMonitor::Initialize(_In_ UINT32 ulFftMagnitudeCount, _In_ float fFftMagnitudeFullScale, _In_ float fSampleRate,
+                                          _In_ float fSpectralHopDurationSec) noexcept
 {
     std::shared_ptr<SPECTROGRAM_STATE> spState;
     HRESULT hRes;
 
-    if (ulFftMagnitudeCount < 2 || fFftMagnitudeFullScale <= 0.0f || fSampleRate <= 0.0f ||
-        fSpectralHopDurationSec <= 0.0f)
+    if (ulFftMagnitudeCount < 2 || fFftMagnitudeFullScale <= 0.0f || fSampleRate <= 0.0f || fSpectralHopDurationSec <= 0.0f)
     {
         return E_INVALIDARG;
     }
 
     hRes = TranslateToHresult([&]()
     {
-        const UINT32 ulHistoryCapacity = static_cast<UINT32>(ceilf(SPECTROGRAM_HISTORY_DURATION_SEC / fSpectralHopDurationSec)) +
-                                         SPECTROGRAM_HISTORY_EXTRA_FRAMES;
+        const UINT32 ulHistoryCapacity =
+            static_cast<UINT32>(ceilf(SPECTROGRAM_HISTORY_DURATION_SEC / fSpectralHopDurationSec)) + SPECTROGRAM_HISTORY_EXTRA_FRAMES;
 
         spState = std::make_shared<SPECTROGRAM_STATE>();
         spState->ulFftMagnitudeCount = ulFftMagnitudeCount;
@@ -173,15 +169,12 @@ VOID CAudioAnalysisMonitor::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) 
         memcpy(spState->afBandRmsNorm, sFrame.fBandRmsNorm, sizeof(spState->afBandRmsNorm));
         spState->bHasBandFrame = TRUE;
 
-        if (sFrame.bSpectralReady != FALSE && sFrame.lpfFftMagnitudeRaw &&
-            sFrame.ulFftMagnitudeCount == spState->ulFftMagnitudeCount)
+        if (sFrame.bSpectralReady != FALSE && sFrame.lpfFftMagnitudeRaw && sFrame.ulFftMagnitudeCount == spState->ulFftMagnitudeCount)
         {
             const UINT32 ulHistoryIndex = spState->ulNextHistoryFrame;
-            float *lpfHistory = spState->vecHistory.data() +
-                                static_cast<SIZE_T>(ulHistoryIndex) * spState->ulFftMagnitudeCount;
+            float *lpfHistory = spState->vecHistory.data() + static_cast<SIZE_T>(ulHistoryIndex) * spState->ulFftMagnitudeCount;
 
-            memcpy(lpfHistory, sFrame.lpfFftMagnitudeRaw,
-                   static_cast<SIZE_T>(spState->ulFftMagnitudeCount) * sizeof(float));
+            memcpy(lpfHistory, sFrame.lpfFftMagnitudeRaw, static_cast<SIZE_T>(spState->ulFftMagnitudeCount) * sizeof(float));
             spState->vecHistoryEndTimeSec[ulHistoryIndex] = static_cast<double>(sFrame.ullEndSampleIndex) / spState->fSampleRate;
             spState->ulNextHistoryFrame = (ulHistoryIndex + 1) % spState->ulHistoryCapacity;
             if (spState->ulHistoryCount < spState->ulHistoryCapacity)
@@ -262,23 +255,24 @@ HRESULT CAudioAnalysisMonitor::CreateSubRegions() noexcept
 
     DestroySubRegions();
 
-    hRes = m_lpTerminalControl->CreateCustomDrawRegion(0, SPECTROGRAM_REGION_TOP, GetClientWidth(), SPECTROGRAM_REGION_HEIGHT,
-                                                        &m_hSpectrogramRegion,
-                                                        [spState](GuiTerminal::DrawContext &drawContext, GuiTerminal::RegionHandle hRegion)
-    {
-        DrawSpectrogram(drawContext, hRegion, spState);
-    }, GetClientRegionHandle());
+    hRes = m_lpTerminalControl->CreateCustomDrawRegion(
+        0, SPECTROGRAM_REGION_TOP, GetClientWidth(), SPECTROGRAM_REGION_HEIGHT, &m_hSpectrogramRegion,
+        [spState](_Inout_ GuiTerminal::DrawContext &drawContext, _In_ GuiTerminal::RegionHandle hRegion)
+        {
+            DrawSpectrogram(drawContext, hRegion, spState);
+        },
+        GetClientRegionHandle());
     if (FAILED(hRes))
     {
         DestroySubRegions();
         return hRes;
     }
 
-    hRes = m_lpTerminalControl->SetCustomDrawRegionResourceCleanup(m_hSpectrogramRegion,
-                                                                     [spState](GuiTerminal::CustomDrawResourceCleanupReason)
-    {
-        ReleaseSpectrogramResources(spState);
-    });
+    hRes = m_lpTerminalControl->SetCustomDrawRegionResourceCleanup(
+        m_hSpectrogramRegion, [spState](_In_ GuiTerminal::CustomDrawResourceCleanupReason)
+        {
+            ReleaseSpectrogramResources(spState);
+        });
     if (FAILED(hRes))
     {
         DestroySubRegions();
@@ -286,12 +280,13 @@ HRESULT CAudioAnalysisMonitor::CreateSubRegions() noexcept
     }
 
     iChartRegionHeight = GetChartRegionHeight(GetClientHeight());
-    hRes = m_lpTerminalControl->CreateCustomDrawRegion(0, CHART_REGION_TOP, GetClientWidth(), iChartRegionHeight,
-                                                        &m_hBandChartRegion,
-                                                        [spState](GuiTerminal::DrawContext &drawContext, GuiTerminal::RegionHandle hRegion)
-    {
-        DrawBandChart(drawContext, hRegion, spState);
-    }, GetClientRegionHandle());
+    hRes = m_lpTerminalControl->CreateCustomDrawRegion(
+        0, CHART_REGION_TOP, GetClientWidth(), iChartRegionHeight, &m_hBandChartRegion,
+        [spState](_Inout_ GuiTerminal::DrawContext &drawContext, _In_ GuiTerminal::RegionHandle hRegion)
+        {
+            DrawBandChart(drawContext, hRegion, spState);
+        },
+        GetClientRegionHandle());
     if (FAILED(hRes))
     {
         DestroySubRegions();
@@ -403,14 +398,13 @@ static VOID DrawBandChart(_In_ GuiTerminal::DrawContext &drawContext, _In_ GuiTe
         }
 
         fBarTopPosition = fBarBottom - (fBarBottom - fBarTop) * fPower;
-        drawContext.FillRectangle(D2D1::RectF(fBarLeft, fBarTopPosition, fBarLeft + fBarWidth, fBarBottom),
-                                  aBandColors[ulBandIndex]);
+        drawContext.FillRectangle(D2D1::RectF(fBarLeft, fBarTopPosition, fBarLeft + fBarWidth, fBarBottom), aBandColors[ulBandIndex]);
 
         FormatBandLabel(ulBandIndex, szLabelW);
-        drawContext.Write(szLabelW, D2D1::Point2F(fSlotLeft + fSlotWidth * 0.5f, fBarBottom + 1.0f), RGB(224U, 224U, 224U),
-                          L"Arial", 8.0f, 0U,
+        drawContext.Write(szLabelW, D2D1::Point2F(fSlotLeft + fSlotWidth * 0.5f, fBarBottom + 1.0f), RGB(224U, 224U, 224U), L"Arial", 8.0f,
+                          0U,
                           static_cast<GuiTerminal::DrawContext::TextAlignment>(GuiTerminal::DrawContext::AlignCenter |
-                                                                                GuiTerminal::DrawContext::AlignTop));
+                                                                               GuiTerminal::DrawContext::AlignTop));
     }
 }
 
@@ -421,6 +415,7 @@ static VOID DrawSpectrogram(_In_ GuiTerminal::DrawContext &drawContext, _In_ Gui
     const INT iHeight = drawContext.GetHeight();
     const INT iPlotLeft = static_cast<INT>(SPECTROGRAM_LABEL_GUTTER_WIDTH_DIP);
     const INT iPlotWidth = iWidth - iPlotLeft;
+    ID2D1RenderTarget *lpRenderTarget;
 
     UNREFERENCED_PARAMETER(hRegion);
 
@@ -430,71 +425,70 @@ static VOID DrawSpectrogram(_In_ GuiTerminal::DrawContext &drawContext, _In_ Gui
         return;
     }
 
-    try
+    lpRenderTarget = drawContext.GetDirect2DRenderTarget();
+
+    if (!lpRenderTarget)
     {
-        ID2D1RenderTarget *lpRenderTarget = drawContext.GetDirect2DRenderTarget();
+        return;
+    }
 
-        if (!lpRenderTarget)
+    DrawSpectrogramFrequencyLabels(drawContext, *spState);
+    SnapshotSpectrogramHistory(spState);
+    if (spState->ulSnapshotCount == 0)
+    {
+        return;
+    }
+
+    if (spState->ullRenderedHistoryVersion != spState->ullSnapshotVersion ||
+        spState->uiBitmapWidth != static_cast<UINT32>(iPlotWidth) || spState->uiBitmapHeight != static_cast<UINT32>(iHeight))
+    {
+        D2D1_BITMAP_PROPERTIES bitmapProperties;
+        HRESULT hRes;
+
+        hRes = TranslateToHresult([&]()
         {
-            return;
-        }
-
-        DrawSpectrogramFrequencyLabels(drawContext, *spState);
-        SnapshotSpectrogramHistory(spState);
-        if (spState->ulSnapshotCount == 0)
-        {
-            return;
-        }
-
-        if (spState->ullRenderedHistoryVersion != spState->ullSnapshotVersion ||
-            spState->uiBitmapWidth != static_cast<UINT32>(iPlotWidth) || spState->uiBitmapHeight != static_cast<UINT32>(iHeight))
-        {
-            D2D1_BITMAP_PROPERTIES bitmapProperties;
-            HRESULT hRes;
-
             UpdateSpectrogramPixels(*spState, static_cast<UINT32>(iPlotWidth), static_cast<UINT32>(iHeight));
-            if (!spState->bitmap || spState->uiBitmapWidth != static_cast<UINT32>(iPlotWidth) ||
-                spState->uiBitmapHeight != static_cast<UINT32>(iHeight))
-            {
-                spState->bitmap.Reset();
-                bitmapProperties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-                hRes = lpRenderTarget->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(iPlotWidth), static_cast<UINT32>(iHeight)), nullptr, 0,
-                                                     &bitmapProperties, spState->bitmap.GetAddressOf());
-                if (FAILED(hRes))
-                {
-                    ReleaseSpectrogramResources(spState);
-                    return;
-                }
-                spState->uiBitmapWidth = static_cast<UINT32>(iPlotWidth);
-                spState->uiBitmapHeight = static_cast<UINT32>(iHeight);
-            }
-
-            hRes = spState->bitmap->CopyFromMemory(nullptr, spState->vecPixels.data(),
-                                                    static_cast<UINT32>(iPlotWidth) * sizeof(UINT32));
+        });
+        if (FAILED(hRes))
+        {
+            drawContext.Clear(RGB(0U, 0U, 0U));
+            return;
+        }
+        if (!spState->bitmap || spState->uiBitmapWidth != static_cast<UINT32>(iPlotWidth) ||
+            spState->uiBitmapHeight != static_cast<UINT32>(iHeight))
+        {
+            spState->bitmap.Reset();
+            bitmapProperties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            hRes = lpRenderTarget->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(iPlotWidth), static_cast<UINT32>(iHeight)), nullptr, 0,
+                                                &bitmapProperties, spState->bitmap.GetAddressOf());
             if (FAILED(hRes))
             {
                 ReleaseSpectrogramResources(spState);
                 return;
             }
-            spState->ullRenderedHistoryVersion = spState->ullSnapshotVersion;
+            spState->uiBitmapWidth = static_cast<UINT32>(iPlotWidth);
+            spState->uiBitmapHeight = static_cast<UINT32>(iHeight);
         }
 
-        if (spState->bitmap)
+        hRes = spState->bitmap->CopyFromMemory(nullptr, spState->vecPixels.data(), static_cast<UINT32>(iPlotWidth) * sizeof(UINT32));
+        if (FAILED(hRes))
         {
-            lpRenderTarget->DrawBitmap(spState->bitmap.Get(),
-                                       D2D1::RectF(static_cast<float>(iPlotLeft), 0.0f, static_cast<float>(iWidth),
-                                                   static_cast<float>(iHeight)),
-                                       1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            ReleaseSpectrogramResources(spState);
+            return;
         }
+        spState->ullRenderedHistoryVersion = spState->ullSnapshotVersion;
     }
-    catch (...)
+
+    if (spState->bitmap)
     {
-        drawContext.Clear(RGB(0U, 0U, 0U));
+        lpRenderTarget->DrawBitmap(
+            spState->bitmap.Get(),
+            D2D1::RectF(static_cast<float>(iPlotLeft), 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight)), 1.0f,
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
     }
 }
 
-static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawContext,
-                                           _In_ const SPECTROGRAM_STATE &sState) noexcept
+static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawContext, _In_ const SPECTROGRAM_STATE &sState) noexcept
 {
     static constexpr float aReferenceFrequenciesHz[] = { 0.0f, 500.0f, 2000.0f, 8000.0f };
     const INT iHeight = drawContext.GetHeight();
@@ -509,8 +503,7 @@ static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawCo
 
     for (UINT32 ulLabelIndex = 0; ulLabelIndex < _countof(aReferenceFrequenciesHz) + 1; ulLabelIndex++)
     {
-        const float fFrequencyHz = (ulLabelIndex < _countof(aReferenceFrequenciesHz)) ?
-                                       aReferenceFrequenciesHz[ulLabelIndex] : fNyquistHz;
+        const float fFrequencyHz = (ulLabelIndex < _countof(aReferenceFrequenciesHz)) ? aReferenceFrequenciesHz[ulLabelIndex] : fNyquistHz;
         const float fMel = MelFromHz(fFrequencyHz);
         float fY;
         WCHAR szLabelW[16];
@@ -558,10 +551,9 @@ static VOID DrawSpectrogramFrequencyLabels(_In_ GuiTerminal::DrawContext &drawCo
             swprintf_s(szLabelW, _countof(szLabelW), L"%d Hz", static_cast<INT>(fFrequencyHz + 0.5f));
         }
 
-        drawContext.Write(szLabelW, D2D1::Point2F(SPECTROGRAM_LABEL_GUTTER_WIDTH_DIP - 2.0f, fY), RGB(160U, 160U, 160U),
-                          L"Arial", 9.0f, 0U,
+        drawContext.Write(szLabelW, D2D1::Point2F(SPECTROGRAM_LABEL_GUTTER_WIDTH_DIP - 2.0f, fY), RGB(160U, 160U, 160U), L"Arial", 9.0f, 0U,
                           static_cast<GuiTerminal::DrawContext::TextAlignment>(GuiTerminal::DrawContext::AlignRight |
-                                                                                GuiTerminal::DrawContext::AlignMiddle));
+                                                                               GuiTerminal::DrawContext::AlignMiddle));
         fPreviousY = fY;
     }
 }
@@ -607,8 +599,8 @@ static VOID ReleaseSpectrogramResources(_In_ const std::shared_ptr<SPECTROGRAM_S
 static VOID SnapshotSpectrogramHistory(_In_ const std::shared_ptr<SPECTROGRAM_STATE> &spState) noexcept
 {
     CMutex::CAutoLock lock(spState->cHistoryMutex);
-    const UINT32 ulFirstHistoryFrame = (spState->ulNextHistoryFrame + spState->ulHistoryCapacity - spState->ulHistoryCount) %
-                                       spState->ulHistoryCapacity;
+    const UINT32 ulFirstHistoryFrame =
+        (spState->ulNextHistoryFrame + spState->ulHistoryCapacity - spState->ulHistoryCount) % spState->ulHistoryCapacity;
 
     for (UINT32 i = 0; i < spState->ulHistoryCount; i++)
     {
@@ -663,8 +655,8 @@ static VOID UpdateSpectrogramPixels(_In_ SPECTROGRAM_STATE &sState, _In_ UINT32 
     }
 }
 
-static float GetInterpolatedSpectrumIntensity(_In_reads_(ulFftMagnitudeCount) const float *lpfSpectrum,
-                                              _In_ UINT32 ulFftMagnitudeCount, _In_ float fBinIndex) noexcept
+static float GetInterpolatedSpectrumIntensity(_In_reads_(ulFftMagnitudeCount) const float *lpfSpectrum, _In_ UINT32 ulFftMagnitudeCount,
+                                              _In_ float fBinIndex) noexcept
 {
     UINT32 ulLowerBin;
     float fFraction;
@@ -729,8 +721,7 @@ static UINT32 GetSpectrogramPixel(_In_ float fIntensity) noexcept
         ulStopIndex += 1;
     }
 
-    fFraction = (fIntensity - aIntensityStops[ulStopIndex]) /
-                (aIntensityStops[ulStopIndex + 1] - aIntensityStops[ulStopIndex]);
+    fFraction = (fIntensity - aIntensityStops[ulStopIndex]) / (aIntensityStops[ulStopIndex + 1] - aIntensityStops[ulStopIndex]);
     uRed = static_cast<BYTE>(aRedStops[ulStopIndex] + (aRedStops[ulStopIndex + 1] - aRedStops[ulStopIndex]) * fFraction + 0.5f);
     uGreen = static_cast<BYTE>(aGreenStops[ulStopIndex] + (aGreenStops[ulStopIndex + 1] - aGreenStops[ulStopIndex]) * fFraction + 0.5f);
     uBlue = static_cast<BYTE>(aBlueStops[ulStopIndex] + (aBlueStops[ulStopIndex + 1] - aBlueStops[ulStopIndex]) * fFraction + 0.5f);

@@ -60,7 +60,9 @@ onMount(() => {
 
 <header class="fixed inset-x-0 top-0 z-40 border-b border-surface-200-800 bg-surface-100-900" style="--wails-draggable: drag">
 	<div class="flex h-14 w-full items-center justify-between px-3">
-		<strong class="cursor-default text-lg" style="--wails-draggable: drag">AudioLight IoT Setup</strong>
+		<strong class="cursor-default text-base font-semibold tracking-tight" style="--wails-draggable: drag"
+			><span class="text-primary-500">AudioLight</span> <span class="text-surface-700-300">/ IoT Setup</span></strong
+		>
 		{#if runningInWails}
 			<div class="flex items-center gap-1" style="--wails-draggable: no-drag">
 				<button class="btn btn-icon preset-filled-surface-500" type="button" aria-label="Minimise window" onclick={minimise}>

@@ -5,4 +5,4 @@
 
 // -----------------------------------------------------------------------------
 
-HRESULT RunEngine(_In_ HINSTANCE hInstance) noexcept;
+HRESULT RunStreamerRuntime(_In_ HINSTANCE hInstance) noexcept;

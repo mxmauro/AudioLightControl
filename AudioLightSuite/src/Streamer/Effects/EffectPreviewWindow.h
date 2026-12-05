@@ -1,10 +1,11 @@
 #pragma once
 
-#include "AppConfig.h"
-#include "Effects\LightingEffects.h"
+#include "..\Config\AppConfig.h"
+#include "LightingEffects.h"
 #include "TUI\TUiWindow.h"
 #include "Utils\RwMutex.h"
 #include <atomic>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ public:
     CEffectPreviewWindow &operator=(_Inout_ CEffectPreviewWindow &&) = delete;
 
     HRESULT Initialize(_In_ const CAudioProcessors &cAudioProcessors, _In_ const CConfig &sConfig, _In_ ULONGLONG ullSeed) noexcept;
+    HRESULT PrepareConfiguration(_In_ const CAudioProcessors &cAudioProcessors, _In_ const CConfig &sConfig, _In_ ULONGLONG ullSeed,
+                                 _Out_ std::unique_ptr<CLightingEffectDirector> &cDirector) const noexcept;
+    VOID ApplyConfiguration(_In_ std::unique_ptr<CLightingEffectDirector> cDirector) noexcept;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame, _In_ ULONGLONG ullNow) noexcept;
     VOID TimerTick() noexcept;
     HRESULT OnPostAttachEvent() noexcept final;
@@ -47,9 +51,10 @@ private:
     static DecisionType_t GetDecisionType(_In_z_ LPCSTR szEffectId) noexcept;
     static INT GetOutputRow(_In_ DecisionType_t eDecisionType) noexcept;
     static BOOL FindConfiguredReference(_In_ const CConfig &sConfig, _In_ const std::string &strEffectId,
-                                        _Out_ CConfig::EffectReference &sReference) noexcept;
+                                        _Out_ CConfig::EffectReference &sReference);
     static BOOL FindConfiguredReference(_In_ const CConfig::EffectSelection &sSelection, _In_ const std::string &strEffectId,
-                                        _Out_ CConfig::EffectReference &sReference) noexcept;
+                                        _Out_ CConfig::EffectReference &sReference);
+    VOID ProcessNoLock(_In_ const CAudioAnalyzer::Frame_t &sFrame, _In_ ULONGLONG ullNow) noexcept;
     VOID Render() noexcept;
 
 private:
@@ -58,7 +63,7 @@ private:
     static constexpr INT OUTPUT_STRIP_WIDTH = CARD_BODY_WIDTH - OUTPUT_LABEL_WIDTH - 1;
 
     std::string m_strEffectId;
-    CLightingEffectDirector m_cEffectDirector;
+    std::unique_ptr<CLightingEffectDirector> m_cEffectDirector;
     CRwMutex m_cEffectRwMutex;
     std::vector<CBaseAudioProcessor::RGB> m_vecColors;
     DecisionType_t m_eDecisionType{ DecisionType_t::Time };

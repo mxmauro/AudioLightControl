@@ -30,8 +30,13 @@ public:
         return TRUE;
     }
 
-    VOID GetRGBStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors,
-                           _In_ SIZE_T nColorCount) const noexcept final;
+    VOID GetRGBStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept final;
+
+    BOOL GetBandSpectrumLevels(_Out_writes_(CAudioAnalyzer::BAND_COUNT) float afLevels[]) const noexcept final
+    {
+        GetBandLevels(afLevels);
+        return TRUE;
+    }
 
     HRESULT OnPostAttachEvent() noexcept final;
 
@@ -52,7 +57,7 @@ private:
 
 private:
     static CBaseAudioProcessor::RGB GetStripColor(_In_ SIZE_T nColorIndex, _In_ SIZE_T nColorCount,
-                                                   _In_reads_(CAudioAnalyzer::BAND_COUNT) const float afBandRmsNorm[]) noexcept;
+                                                  _In_reads_(CAudioAnalyzer::BAND_COUNT) const float afBandRmsNorm[]) noexcept;
     static CBaseAudioProcessor::RGB GetBandColor(_In_ UINT32 ulBandIndex, _In_ float fLevel) noexcept;
     static VOID HueToRGB(_In_ float fHueDegrees, _Out_ float &fRed, _Out_ float &fGreen, _Out_ float &fBlue) noexcept;
 

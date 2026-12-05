@@ -21,8 +21,7 @@ CGoveeStripLighting::CGoveeStripLighting(_In_ const CAudioProcessors &cAudioProc
 
 HRESULT CGoveeStripLighting::SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept
 {
-    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors,
-                                        (m_bSupportsRazer != FALSE) ? m_nStripLength : 0, 0x60CEE);
+    return m_cEffectDirector.Initialize(sEffects, m_cAudioProcessors, (m_bSupportsRazer != FALSE) ? m_nStripLength : 0, 0x60CEE);
 }
 
 HRESULT CGoveeStripLighting::SetupGoveeStripDevice(_In_ CGoveeStripDevice *lpGoveeStripDevice) noexcept
@@ -107,51 +106,50 @@ HRESULT CGoveeStripLighting::OnManualColorAction(_In_ const ManualColorAction_t 
 
     switch (sAction.eType)
     {
-        case ManualColorActionType_t::SetFixedPaletteColor:
+    case ManualColorActionType_t::SetFixedPaletteColor:
+        m_sManualColor.bFixedIsActive = TRUE;
+        m_sManualColor.uRed = sAction.uRed;
+        m_sManualColor.uGreen = sAction.uGreen;
+        m_sManualColor.uBlue = sAction.uBlue;
+        m_sManualColor.uBrightness = 255;
+        break;
+
+    case ManualColorActionType_t::IncreaseBrightness:
+        if (m_sManualColor.bFixedIsActive == FALSE)
+        {
             m_sManualColor.bFixedIsActive = TRUE;
-            m_sManualColor.uRed = sAction.uRed;
-            m_sManualColor.uGreen = sAction.uGreen;
-            m_sManualColor.uBlue = sAction.uBlue;
+            m_sManualColor.uRed = 255;
+            m_sManualColor.uGreen = 255;
+            m_sManualColor.uBlue = 255;
             m_sManualColor.uBrightness = 255;
-            break;
+        }
+        else
+        {
+            m_sManualColor.uBrightness = (m_sManualColor.uBrightness < 240) ? (m_sManualColor.uBrightness + 16) : 255;
+        }
+        break;
 
-        case ManualColorActionType_t::IncreaseBrightness:
-            if (m_sManualColor.bFixedIsActive == FALSE)
-            {
-                m_sManualColor.bFixedIsActive = TRUE;
-                m_sManualColor.uRed = 255;
-                m_sManualColor.uGreen = 255;
-                m_sManualColor.uBlue = 255;
-                m_sManualColor.uBrightness = 255;
-            }
-            else
-            {
-                m_sManualColor.uBrightness = (m_sManualColor.uBrightness < 240) ? (m_sManualColor.uBrightness + 16) : 255;
-            }
-            break;
+    case ManualColorActionType_t::DecreaseBrightness:
+        if (m_sManualColor.bFixedIsActive == FALSE)
+        {
+            m_sManualColor.bFixedIsActive = TRUE;
+            m_sManualColor.uRed = 255;
+            m_sManualColor.uGreen = 255;
+            m_sManualColor.uBlue = 255;
+            m_sManualColor.uBrightness = 255;
+        }
+        else
+        {
+            m_sManualColor.uBrightness = (m_sManualColor.uBrightness >= 16) ? (m_sManualColor.uBrightness - 16) : 0;
+        }
+        break;
 
-        case ManualColorActionType_t::DecreaseBrightness:
-            if (m_sManualColor.bFixedIsActive == FALSE)
-            {
-                m_sManualColor.bFixedIsActive = TRUE;
-                m_sManualColor.uRed = 255;
-                m_sManualColor.uGreen = 255;
-                m_sManualColor.uBlue = 255;
-                m_sManualColor.uBrightness = 255;
-            }
-            else
-            {
-                m_sManualColor.uBrightness =
-                    (m_sManualColor.uBrightness >= 16) ? (m_sManualColor.uBrightness - 16) : 0;
-            }
-            break;
+    case ManualColorActionType_t::ReturnToAutomaticMode:
+        m_sManualColor.bFixedIsActive = FALSE;
+        break;
 
-        case ManualColorActionType_t::ReturnToAutomaticMode:
-            m_sManualColor.bFixedIsActive = FALSE;
-            break;
-
-        default:
-            return E_INVALIDARG;
+    default:
+        return E_INVALIDARG;
     }
 
     return S_OK;
@@ -169,7 +167,7 @@ BYTE CGoveeStripLighting::CalculateChecksum(_In_reads_bytes_(nDataLen) const BYT
 }
 
 HRESULT CGoveeStripLighting::CreateRazerJson(_In_ BYTE byCommand, _In_reads_bytes_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen,
-                                              _Out_ std::string &strJsonPacket) noexcept
+                                             _Out_ std::string &strJsonPacket) noexcept
 {
     std::vector<BYTE> vecPayload;
     std::string strPayload;
@@ -224,7 +222,7 @@ HRESULT CGoveeStripLighting::CreateRazerJson(_In_ BYTE byCommand, _In_reads_byte
 }
 
 HRESULT CGoveeStripLighting::CreatePtRealJson(_In_reads_bytes_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen,
-                                               _Out_ std::string &strJsonPacket) noexcept
+                                              _Out_ std::string &strJsonPacket) noexcept
 {
     std::vector<BYTE> vecPayload;
     std::string strPayload;
@@ -326,14 +324,10 @@ HRESULT CGoveeStripLighting::CreatePtRealJson(_In_reads_bytes_(nDataLen) const B
 
 BOOL CGoveeStripLighting::SendTurnOnOff(_In_ BOOL bOn) noexcept
 {
-    CHAR szJsonA[sizeof(
-        "{\"msg\":{\"cmd\":\"turn\",\"data\":{\"value\":0}}}"
-    )];
+    CHAR szJsonA[sizeof("{\"msg\":{\"cmd\":\"turn\",\"data\":{\"value\":0}}}")];
     int iJsonLength;
 
-    iJsonLength = sprintf_s(szJsonA, _countof(szJsonA),
-                            "{\"msg\":{\"cmd\":\"turn\",\"data\":{\"value\":%u}}}",
-                            (bOn) ? 1 : 0);
+    iJsonLength = sprintf_s(szJsonA, _countof(szJsonA), "{\"msg\":{\"cmd\":\"turn\",\"data\":{\"value\":%u}}}", (bOn) ? 1 : 0);
     if (iJsonLength <= 0 || (!SendPacket(szJsonA, static_cast<SIZE_T>(iJsonLength))))
     {
         SetDeviceStatus(L"Unable to send turn on/off command", 91);

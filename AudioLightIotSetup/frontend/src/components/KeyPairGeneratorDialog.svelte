@@ -4,10 +4,11 @@ import CopyIcon from '@lucide/svelte/icons/copy';
 import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import XIcon from '@lucide/svelte/icons/x';
 import { Client } from '@mxmauro/iot-comm.js';
 import { Clipboard } from '@wailsio/runtime';
 import { onMount } from 'svelte';
-import { errorMessage } from '../lib/ui';
+import { errorMessage } from '../core/ui';
 
 let { oncancel, onuse }: { oncancel: () => void; onuse: (publicKey: string) => void } = $props();
 let publicKey = $state('');
@@ -165,8 +166,11 @@ onMount(() => {
 		{/if}
 		<footer class="form-actions">
 			<small class="mr-auto self-end">Copy and store the private key securely. It cannot be recovered after this dialog is closed.</small>
-			<button class="btn preset-filled-surface-500" type="button" disabled={generating} onclick={dismiss}>Cancel</button>
-			<button class="btn preset-filled" type="button" disabled={generating || !publicKey} onclick={useKeyPair}>Use this</button>
+			<button class="btn preset-filled-surface-500" type="button" disabled={generating} onclick={dismiss}><XIcon /> Cancel</button>
+			<button class="btn preset-filled" type="button" disabled={generating || !publicKey} onclick={useKeyPair}>
+				<CheckIcon />
+				Use this
+			</button>
 		</footer>
 	</div>
 </div>

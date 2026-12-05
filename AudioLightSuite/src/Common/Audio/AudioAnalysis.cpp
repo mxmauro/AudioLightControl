@@ -45,28 +45,21 @@ static constexpr float BEAT_ONSET_THRESHOLD = 0.35f;
 static constexpr float BEAT_PHASE_CORRECTION_RANGE = 0.20f;
 
 static const CAudioAnalyzer::BandDefinition_t aBandDefinitions[CAudioAnalyzer::BAND_COUNT] = {
-    { CAudioAnalyzer::BandGroupLow, 50.0f, 10.0f },
-    { CAudioAnalyzer::BandGroupLow, 80.0f, 10.0f },
-    { CAudioAnalyzer::BandGroupLow, 125.0f, 20.0f },
-    { CAudioAnalyzer::BandGroupLow, 200.0f, 60.0f },
-    { CAudioAnalyzer::BandGroupLow, 315.0f, 140.0f },
-    { CAudioAnalyzer::BandGroupMid, 400.0f, 200.0f },
-    { CAudioAnalyzer::BandGroupMid, 630.0f, 300.0f },
-    { CAudioAnalyzer::BandGroupMid, 1000.0f, 500.0f },
-    { CAudioAnalyzer::BandGroupMid, 1600.0f, 800.0f },
-    { CAudioAnalyzer::BandGroupMid, 2500.0f, 1200.0f },
-    { CAudioAnalyzer::BandGroupHigh, 4000.0f, 2000.0f },
-    { CAudioAnalyzer::BandGroupHigh, 6300.0f, 3200.0f },
-    { CAudioAnalyzer::BandGroupHigh, 9000.0f, 5400.0f },
-    { CAudioAnalyzer::BandGroupHigh, 14000.0f, 4000.0f }
+    { CAudioAnalyzer::BandGroupLow, 50.0f, 10.0f },      { CAudioAnalyzer::BandGroupLow, 80.0f, 10.0f },
+    { CAudioAnalyzer::BandGroupLow, 125.0f, 20.0f },     { CAudioAnalyzer::BandGroupLow, 200.0f, 60.0f },
+    { CAudioAnalyzer::BandGroupLow, 315.0f, 140.0f },    { CAudioAnalyzer::BandGroupMid, 400.0f, 200.0f },
+    { CAudioAnalyzer::BandGroupMid, 630.0f, 300.0f },    { CAudioAnalyzer::BandGroupMid, 1000.0f, 500.0f },
+    { CAudioAnalyzer::BandGroupMid, 1600.0f, 800.0f },   { CAudioAnalyzer::BandGroupMid, 2500.0f, 1200.0f },
+    { CAudioAnalyzer::BandGroupHigh, 4000.0f, 2000.0f }, { CAudioAnalyzer::BandGroupHigh, 6300.0f, 3200.0f },
+    { CAudioAnalyzer::BandGroupHigh, 9000.0f, 5400.0f }, { CAudioAnalyzer::BandGroupHigh, 14000.0f, 4000.0f }
 };
 
 // -----------------------------------------------------------------------------
 
 static UINT32 NextPowerOfTwo(_In_ UINT32 ulValue) noexcept;
 static float EnvelopeCoefficient(_In_ float fDurationSec, _In_ float fTimeConstantSec) noexcept;
-static float ComputeRangeEnergy(_In_ const std::vector<std::complex<float>> &vecFftWork, _In_ float fSampleRate,
-                                _In_ float fStartHz, _In_ float fEndHz) noexcept;
+static float ComputeRangeEnergy(_In_ const std::vector<std::complex<float>> &vecFftWork, _In_ float fSampleRate, _In_ float fStartHz,
+                                _In_ float fEndHz) noexcept;
 static float ComputeNormalizedAutocorrelation(_In_reads_(ulSampleCount) const float *lpfSamples, _In_ UINT32 ulSampleCount,
                                               _In_ UINT32 ulLag) noexcept;
 
@@ -98,8 +91,8 @@ HRESULT CAudioAnalyzer::Initialize(_In_ float fSampleRate) noexcept
             m_vecCurrentMagnitudes.assign(m_ulSpectralWindowSize / 2 + 1, 0.0f);
             m_vecFftMagnitudeNorm.assign(m_ulSpectralWindowSize / 2 + 1, 0.0f);
             m_vecPreviousMagnitudes.assign(m_ulSpectralWindowSize / 2 + 1, 0.0f);
-            m_vecSpectralMagnitudeHistory.assign(static_cast<SIZE_T>(SPECTRAL_MEDIAN_HISTORY_COUNT) *
-                                                     (m_ulSpectralWindowSize / 2 + 1), 0.0f);
+            m_vecSpectralMagnitudeHistory.assign(static_cast<SIZE_T>(SPECTRAL_MEDIAN_HISTORY_COUNT) * (m_ulSpectralWindowSize / 2 + 1),
+                                                 0.0f);
             m_vecFftWork.resize(m_ulSpectralWindowSize);
         });
         if (FAILED(hRes))
@@ -115,8 +108,8 @@ HRESULT CAudioAnalyzer::Initialize(_In_ float fSampleRate) noexcept
 
         for (i = 0; i < BAND_COUNT; i++)
         {
-            m_aBands[i] = MathHelpers::CBiQuad::CreateBandPassWithWidth(m_fSampleRate, aBandDefinitions[i].fCenterHz,
-                                                                        aBandDefinitions[i].fWidthHz);
+            m_aBands[i] =
+                MathHelpers::CBiQuad::CreateBandPassWithWidth(m_fSampleRate, aBandDefinitions[i].fCenterHz, aBandDefinitions[i].fWidthHz);
         }
     }
 
@@ -246,19 +239,17 @@ VOID CAudioAnalyzer::ComputeBandsRMS(_Inout_ Frame_t &sFrame) noexcept
 
 VOID CAudioAnalyzer::ComputeGroupedEnergies(_Inout_ Frame_t &sFrame) noexcept
 {
-    sFrame.fLowEnergyRaw = (sFrame.fBandRmsRaw[BAND_SUB_KICK_THUMP_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_KICK_BASS_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_BASS_NOTE_BODY_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_BASS_WARMTH_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_LOW_MID_PUNCH_INDEX]) / 5.0f;
-    sFrame.fMidEnergyRaw = (sFrame.fBandRmsRaw[BAND_MID_BODY_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_BODY_GROWL_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_EDGE_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_ATTACK_DEFINITION_INDEX] +
-                            sFrame.fBandRmsRaw[BAND_PRESENCE_INDEX]) / 5.0f;
-    sFrame.fHighEnergyRaw = (sFrame.fBandRmsRaw[BAND_SNAP_STICK_INDEX] +
-                             sFrame.fBandRmsRaw[BAND_CYMBAL_ONSET_INDEX] +
-                             sFrame.fBandRmsRaw[BAND_HI_HATS_SPARKLE_AIR_INDEX]) / 3.0f;
+    sFrame.fLowEnergyRaw = (sFrame.fBandRmsRaw[BAND_SUB_KICK_THUMP_INDEX] + sFrame.fBandRmsRaw[BAND_KICK_BASS_INDEX] +
+                            sFrame.fBandRmsRaw[BAND_BASS_NOTE_BODY_INDEX] + sFrame.fBandRmsRaw[BAND_BASS_WARMTH_INDEX] +
+                            sFrame.fBandRmsRaw[BAND_LOW_MID_PUNCH_INDEX]) /
+                           5.0f;
+    sFrame.fMidEnergyRaw =
+        (sFrame.fBandRmsRaw[BAND_MID_BODY_INDEX] + sFrame.fBandRmsRaw[BAND_BODY_GROWL_INDEX] + sFrame.fBandRmsRaw[BAND_EDGE_INDEX] +
+         sFrame.fBandRmsRaw[BAND_ATTACK_DEFINITION_INDEX] + sFrame.fBandRmsRaw[BAND_PRESENCE_INDEX]) /
+        5.0f;
+    sFrame.fHighEnergyRaw = (sFrame.fBandRmsRaw[BAND_SNAP_STICK_INDEX] + sFrame.fBandRmsRaw[BAND_CYMBAL_ONSET_INDEX] +
+                             sFrame.fBandRmsRaw[BAND_HI_HATS_SPARKLE_AIR_INDEX]) /
+                            3.0f;
 }
 
 VOID CAudioAnalyzer::ComputeBlockMetrics(_Inout_ Frame_t &sFrame) noexcept
@@ -446,6 +437,7 @@ VOID CAudioAnalyzer::ComputeSpectralMetrics(_Inout_ Frame_t &sFrame) noexcept
     float fBestScore = 0.0f;
     UINT32 i;
 
+    // Keep spectral windows continuous across capture frames and analyze only complete hops.
     for (i = 0; i < sFrame.ulSamplesCount; i++)
     {
         SpectralMetrics_t sMetrics;
@@ -472,8 +464,8 @@ VOID CAudioAnalyzer::ComputeSpectralMetrics(_Inout_ Frame_t &sFrame) noexcept
         float fHighToMidRatio = MathHelpers::Clamp((sMetrics.fEnergy5To8 + sMetrics.fEnergy8To12 + sMetrics.fEnergyUpper) /
                                                    (sMetrics.fVoiceMidEnergy + SPECTRAL_EPSILON));
         float fBroadbandCoverage = (float)sMetrics.ulBroadbandCoverage / 3.0f;
-        float fScore = sMetrics.fFlux * (0.4f + sMetrics.fFlatness * 0.6f) *
-                       (0.3f + sMetrics.fTransientStrength * 0.7f) * (0.25f + fAirRatio * 0.75f) * fHighToMidRatio;
+        float fScore = sMetrics.fFlux * (0.4f + sMetrics.fFlatness * 0.6f) * (0.3f + sMetrics.fTransientStrength * 0.7f) *
+                       (0.25f + fAirRatio * 0.75f) * fHighToMidRatio;
         fScore *= (0.25f + sMetrics.fPercussiveRatio * 0.75f) * (0.25f + fBroadbandCoverage * 0.75f);
 
         sFrame.bSpectralReady = TRUE;
@@ -618,11 +610,9 @@ BOOL CAudioAnalyzer::ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexc
     }
     for (i = 0; i <= m_ulSpectralWindowSize / 2; i++)
     {
-        const float fRelativeDb = 20.0f * log10f(m_vecFftMagnitudeNorm[i] /
-                                                  MathHelpers::Max(fMaximumMagnitude, SPECTRAL_EPSILON));
+        const float fRelativeDb = 20.0f * log10f(m_vecFftMagnitudeNorm[i] / MathHelpers::Max(fMaximumMagnitude, SPECTRAL_EPSILON));
 
-        m_vecFftMagnitudeNorm[i] = MathHelpers::Clamp((fRelativeDb + FFT_DISPLAY_DYNAMIC_RANGE_DB) /
-                                                        FFT_DISPLAY_DYNAMIC_RANGE_DB);
+        m_vecFftMagnitudeNorm[i] = MathHelpers::Clamp((fRelativeDb + FFT_DISPLAY_DYNAMIC_RANGE_DB) / FFT_DISPLAY_DYNAMIC_RANGE_DB);
     }
 
     fNyquist = m_fSampleRate * 0.5f;
@@ -675,8 +665,8 @@ BOOL CAudioAnalyzer::ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexc
     sMetrics.fFlux8To12 = MathHelpers::Clamp((float)(alfBandFlux[1] / (alfBandMagnitude[1] + SPECTRAL_EPSILON)));
     sMetrics.fFlux12To18 = MathHelpers::Clamp((float)(alfBandFlux[2] / (alfBandMagnitude[2] + SPECTRAL_EPSILON)));
     sMetrics.ulBroadbandCoverage = (sMetrics.fFlux5To8 >= SPECTRAL_BROADBAND_FLUX_THRESHOLD ? 1U : 0U) +
-                                    (sMetrics.fFlux8To12 >= SPECTRAL_BROADBAND_FLUX_THRESHOLD ? 1U : 0U) +
-                                    (sMetrics.fFlux12To18 >= SPECTRAL_BROADBAND_FLUX_THRESHOLD ? 1U : 0U);
+                                   (sMetrics.fFlux8To12 >= SPECTRAL_BROADBAND_FLUX_THRESHOLD ? 1U : 0U) +
+                                   (sMetrics.fFlux12To18 >= SPECTRAL_BROADBAND_FLUX_THRESHOLD ? 1U : 0U);
     ulPercussiveFirstBin = static_cast<UINT32>(ceilf(5000.0f * (float)m_ulSpectralWindowSize / m_fSampleRate));
     ulPercussiveLastBin = static_cast<UINT32>(floorf(fHighEndHz * (float)m_ulSpectralWindowSize / m_fSampleRate));
     if (ulPercussiveLastBin > m_ulSpectralWindowSize / 2)
@@ -711,9 +701,8 @@ BOOL CAudioAnalyzer::ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexc
         sMetrics.fPercussiveRatio = MathHelpers::Clamp((float)(lfPercussiveMagnitude / (lfCurrentMagnitude + SPECTRAL_EPSILON)));
     }
 
-    memcpy(m_vecSpectralMagnitudeHistory.data() + static_cast<SIZE_T>(m_ulNextSpectralMagnitudeHistory) *
-           (m_ulSpectralWindowSize / 2 + 1), m_vecCurrentMagnitudes.data(),
-           sizeof(float) * m_vecCurrentMagnitudes.size());
+    memcpy(m_vecSpectralMagnitudeHistory.data() + static_cast<SIZE_T>(m_ulNextSpectralMagnitudeHistory) * (m_ulSpectralWindowSize / 2 + 1),
+           m_vecCurrentMagnitudes.data(), sizeof(float) * m_vecCurrentMagnitudes.size());
     m_ulNextSpectralMagnitudeHistory = (m_ulNextSpectralMagnitudeHistory + 1) % SPECTRAL_MEDIAN_HISTORY_COUNT;
     if (m_ulSpectralMagnitudeHistoryCount < SPECTRAL_MEDIAN_HISTORY_COUNT)
     {
@@ -726,8 +715,8 @@ BOOL CAudioAnalyzer::ComputeSpectralHop(_Out_ SpectralMetrics_t &sMetrics) noexc
     m_fHighSlowEnvelope += (fHighEnergy - m_fHighSlowEnvelope) * fSlowCoeff;
     sMetrics.fFastEnvelope = m_fHighFastEnvelope;
     sMetrics.fSlowEnvelope = m_fHighSlowEnvelope;
-    sMetrics.fTransientStrength = MathHelpers::Clamp((m_fHighFastEnvelope - m_fHighSlowEnvelope) /
-                                                      (m_fHighSlowEnvelope + SPECTRAL_EPSILON));
+    sMetrics.fTransientStrength =
+        MathHelpers::Clamp((m_fHighFastEnvelope - m_fHighSlowEnvelope) / (m_fHighSlowEnvelope + SPECTRAL_EPSILON));
     return TRUE;
 }
 
@@ -788,15 +777,13 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
     }
     m_fPreviousLowEnergy = sFrame.fLowEnergyRaw;
 
-    fSpectralOnset = (sFrame.bSpectralReady != FALSE) ?
-        sFrame.fSpectralFlux * (0.35f + sFrame.fSpectralPercussiveRatio * 0.65f) : 0.0f;
+    fSpectralOnset = (sFrame.bSpectralReady != FALSE) ? sFrame.fSpectralFlux * (0.35f + sFrame.fSpectralPercussiveRatio * 0.65f) : 0.0f;
     fTempoSignal = MathHelpers::Clamp(sFrame.fOnsetStrength * 0.50f + fLowOnset * 0.35f + fSpectralOnset * 0.15f);
 
     float fRemainingDurationSec = sFrame.fBlockTimeSec;
     while (fRemainingDurationSec > 0.0f)
     {
-        float fDurationToAppendSec = MathHelpers::Min(fRemainingDurationSec,
-                                                       TEMPO_SAMPLE_DURATION_SEC - m_fTempoAccumulatedDurationSec);
+        float fDurationToAppendSec = MathHelpers::Min(fRemainingDurationSec, TEMPO_SAMPLE_DURATION_SEC - m_fTempoAccumulatedDurationSec);
 
         m_fTempoAccumulatedSignal += fTempoSignal * fDurationToAppendSec;
         m_fTempoAccumulatedDurationSec += fDurationToAppendSec;
@@ -820,8 +807,7 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
         UpdateTempoOnsets(fSample);
     }
 
-    if (m_ulTempoHistorySampleCount >= TEMPO_MIN_HISTORY_SAMPLE_COUNT &&
-        m_ulTempoSamplesSinceEstimate >= TEMPO_ESTIMATE_INTERVAL_SAMPLES)
+    if (m_ulTempoHistorySampleCount >= TEMPO_MIN_HISTORY_SAMPLE_COUNT && m_ulTempoSamplesSinceEstimate >= TEMPO_ESTIMATE_INTERVAL_SAMPLES)
     {
         float fBpm;
         float fConfidence;
@@ -865,8 +851,10 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
             if (fConfidence >= fRequiredConfidence)
             {
                 bAcceptCandidate = TRUE;
-                bHarmonicCorrection = (bOnsetTempoSelected != FALSE && m_fBpm > MATH_EPSILON &&
-                                       fabsf(fBpm - m_fBpm * 2.0f) <= TEMPO_HARMONIC_MATCH_BPM) ? TRUE : FALSE;
+                bHarmonicCorrection =
+                    (bOnsetTempoSelected != FALSE && m_fBpm > MATH_EPSILON && fabsf(fBpm - m_fBpm * 2.0f) <= TEMPO_HARMONIC_MATCH_BPM)
+                        ? TRUE
+                        : FALSE;
                 if (bOutsideNominalRange != FALSE)
                 {
                     if (fabsf(fBpm - m_fPendingOutlierBpm) <= TEMPO_OUTLIER_MATCH_BPM)
@@ -903,8 +891,8 @@ VOID CAudioAnalyzer::UpdateTempo(_Inout_ Frame_t &sFrame) noexcept
                 else if (bAcceptCandidate != FALSE && fabsf(fBpm - m_fBpm) <= TEMPO_MAX_CONTINUOUS_CHANGE_BPM)
                 {
                     m_fBpm += (fBpm - m_fBpm) * EnvelopeCoefficient(TEMPO_ESTIMATE_INTERVAL_SEC, TEMPO_TRACKING_TIME_SEC);
-                    m_fBpmConfidence += (fConfidence - m_fBpmConfidence) *
-                                        EnvelopeCoefficient(TEMPO_ESTIMATE_INTERVAL_SEC, TEMPO_TRACKING_TIME_SEC);
+                    m_fBpmConfidence +=
+                        (fConfidence - m_fBpmConfidence) * EnvelopeCoefficient(TEMPO_ESTIMATE_INTERVAL_SEC, TEMPO_TRACKING_TIME_SEC);
                 }
             }
             else
@@ -977,15 +965,14 @@ VOID CAudioAnalyzer::UpdateTempoOnsets(_In_ float fSample) noexcept
     if (m_ulTempoPeakSampleCount == 1)
     {
         m_fTempoPreviousSample = fSample;
-        m_fTempoSignalBaseline += (fSample - m_fTempoSignalBaseline) *
-                                  EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
+        m_fTempoSignalBaseline +=
+            (fSample - m_fTempoSignalBaseline) * EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
         m_ulTempoPeakSampleCount = 2;
         return;
     }
 
     fThreshold = MathHelpers::Max(TEMPO_ONSET_THRESHOLD_FLOOR, m_fTempoSignalBaseline * TEMPO_ONSET_THRESHOLD_RATIO);
-    if (m_fTempoPreviousSample >= fThreshold && m_fTempoPreviousSample > m_fTempoPriorSample &&
-        m_fTempoPreviousSample >= fSample)
+    if (m_fTempoPreviousSample >= fThreshold && m_fTempoPreviousSample > m_fTempoPriorSample && m_fTempoPreviousSample >= fSample)
     {
         fOnsetTimeSec = m_fTempoElapsedSec - TEMPO_SAMPLE_DURATION_SEC;
         if (m_bTempoOnsetTimeValid == FALSE)
@@ -1012,8 +999,8 @@ VOID CAudioAnalyzer::UpdateTempoOnsets(_In_ float fSample) noexcept
             }
         }
     }
-    m_fTempoSignalBaseline += (fSample - m_fTempoSignalBaseline) *
-                              EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
+    m_fTempoSignalBaseline +=
+        (fSample - m_fTempoSignalBaseline) * EnvelopeCoefficient(TEMPO_SAMPLE_DURATION_SEC, TEMPO_ONSET_BASELINE_TIME_SEC);
     m_fTempoPriorSample = m_fTempoPreviousSample;
     m_fTempoPreviousSample = fSample;
 }
@@ -1036,8 +1023,8 @@ BOOL CAudioAnalyzer::EstimateTempoFromOnsets(_Out_ float &fBpm, _Out_ float &fCo
     }
     for (i = 0; i < m_ulTempoOnsetIntervalCount; i++)
     {
-        UINT32 ulIndex = (m_ulNextTempoOnsetInterval + TEMPO_ONSET_INTERVAL_HISTORY_COUNT -
-                          m_ulTempoOnsetIntervalCount + i) % TEMPO_ONSET_INTERVAL_HISTORY_COUNT;
+        UINT32 ulIndex = (m_ulNextTempoOnsetInterval + TEMPO_ONSET_INTERVAL_HISTORY_COUNT - m_ulTempoOnsetIntervalCount + i) %
+                         TEMPO_ONSET_INTERVAL_HISTORY_COUNT;
 
         afIntervals[i] = m_afTempoOnsetIntervals[ulIndex];
     }
@@ -1053,9 +1040,9 @@ BOOL CAudioAnalyzer::EstimateTempoFromOnsets(_Out_ float &fBpm, _Out_ float &fCo
         }
         afIntervals[j] = fValue;
     }
-    fMedianIntervalSec = (m_ulTempoOnsetIntervalCount & 1U) ?
-        afIntervals[m_ulTempoOnsetIntervalCount / 2] :
-        (afIntervals[m_ulTempoOnsetIntervalCount / 2 - 1] + afIntervals[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
+    fMedianIntervalSec = (m_ulTempoOnsetIntervalCount & 1U)
+                             ? afIntervals[m_ulTempoOnsetIntervalCount / 2]
+                             : (afIntervals[m_ulTempoOnsetIntervalCount / 2 - 1] + afIntervals[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
     if (fMedianIntervalSec <= MATH_EPSILON)
     {
         return FALSE;
@@ -1076,13 +1063,12 @@ BOOL CAudioAnalyzer::EstimateTempoFromOnsets(_Out_ float &fBpm, _Out_ float &fCo
         }
         afDeviations[j] = fValue;
     }
-    fMedianDeviationSec = (m_ulTempoOnsetIntervalCount & 1U) ?
-        afDeviations[m_ulTempoOnsetIntervalCount / 2] :
-        (afDeviations[m_ulTempoOnsetIntervalCount / 2 - 1] + afDeviations[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
+    fMedianDeviationSec = (m_ulTempoOnsetIntervalCount & 1U)
+                              ? afDeviations[m_ulTempoOnsetIntervalCount / 2]
+                              : (afDeviations[m_ulTempoOnsetIntervalCount / 2 - 1] + afDeviations[m_ulTempoOnsetIntervalCount / 2]) * 0.5f;
     fBpm = 60.0f / fMedianIntervalSec;
-    fConsistency = MathHelpers::Clamp(1.0f - fMedianDeviationSec /
-                                       MathHelpers::Max(fMedianIntervalSec * TEMPO_ONSET_CONFIDENCE_DEVIATION_RATIO,
-                                                        MATH_EPSILON));
+    fConsistency = MathHelpers::Clamp(
+        1.0f - fMedianDeviationSec / MathHelpers::Max(fMedianIntervalSec * TEMPO_ONSET_CONFIDENCE_DEVIATION_RATIO, MATH_EPSILON));
     fCountConfidence = MathHelpers::Clamp((float)m_ulTempoOnsetIntervalCount / 12.0f);
     fConfidence = fConsistency * 0.75f + fCountConfidence * 0.25f;
     return (fBpm >= TEMPO_MIN_BPM && fBpm <= TEMPO_MAX_BPM) ? TRUE : FALSE;
@@ -1115,8 +1101,8 @@ BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) 
     fMean = 0.0f;
     for (i = 0; i < m_ulTempoHistorySampleCount; i++)
     {
-        UINT32 ulIndex = (m_ulNextTempoHistorySample + TEMPO_HISTORY_SAMPLE_COUNT - m_ulTempoHistorySampleCount + i) %
-                         TEMPO_HISTORY_SAMPLE_COUNT;
+        UINT32 ulIndex =
+            (m_ulNextTempoHistorySample + TEMPO_HISTORY_SAMPLE_COUNT - m_ulTempoHistorySampleCount + i) % TEMPO_HISTORY_SAMPLE_COUNT;
 
         afSamples[i] = m_afTempoHistory[ulIndex];
         fMean += afSamples[i];
@@ -1207,10 +1193,9 @@ BOOL CAudioAnalyzer::EstimateTempo(_Out_ float &fBpm, _Out_ float &fConfidence) 
     }
 
     fBpm = 60.0f / (fLag * TEMPO_SAMPLE_DURATION_SEC);
-    fPeriodicityConfidence = MathHelpers::Clamp((fBestScore - TEMPO_CONFIDENCE_SCORE_FLOOR) /
-                                                 (TEMPO_CONFIDENCE_SCORE_CEILING - TEMPO_CONFIDENCE_SCORE_FLOOR));
-    fPeakSeparationConfidence = MathHelpers::Clamp((fBestScore - fSecondScore) /
-                                                    (fBestScore * TEMPO_CONFIDENCE_PEAK_SEPARATION));
+    fPeriodicityConfidence =
+        MathHelpers::Clamp((fBestScore - TEMPO_CONFIDENCE_SCORE_FLOOR) / (TEMPO_CONFIDENCE_SCORE_CEILING - TEMPO_CONFIDENCE_SCORE_FLOOR));
+    fPeakSeparationConfidence = MathHelpers::Clamp((fBestScore - fSecondScore) / (fBestScore * TEMPO_CONFIDENCE_PEAK_SEPARATION));
     fConfidence = fPeriodicityConfidence * 0.55f + fPeakSeparationConfidence * 0.45f;
     return TRUE;
 }
@@ -1261,8 +1246,8 @@ static float EnvelopeCoefficient(_In_ float fDurationSec, _In_ float fTimeConsta
     return 1.0f - expf(-fDurationSec / fTimeConstantSec);
 }
 
-static float ComputeRangeEnergy(_In_ const std::vector<std::complex<float>> &vecFftWork, _In_ float fSampleRate,
-                                _In_ float fStartHz, _In_ float fEndHz) noexcept
+static float ComputeRangeEnergy(_In_ const std::vector<std::complex<float>> &vecFftWork, _In_ float fSampleRate, _In_ float fStartHz,
+                                _In_ float fEndHz) noexcept
 {
     float fNyquist;
     double lfPower = 0.0;

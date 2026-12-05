@@ -1,4 +1,6 @@
 <script lang="ts">
+import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+import ShieldXIcon from '@lucide/svelte/icons/shield-x';
 import FingerprintValue from './FingerprintValue.svelte';
 
 let {
@@ -36,8 +38,10 @@ let {
 		{/if}
 		<FingerprintValue {fingerprint} />
 		<footer class="form-actions">
-			<button class="btn preset-filled-surface-500" type="button" onclick={oncancel}>Do not trust</button>
-			<button class="btn preset-filled" type="button" onclick={ontrust}>{changed ? 'Replace trust' : 'Trust device'}</button>
+			<button class="btn preset-filled-surface-500" type="button" onclick={oncancel}><ShieldXIcon /> Do not trust</button>
+			<button class="btn preset-filled" type="button" onclick={ontrust}>
+				<ShieldCheckIcon /> {changed ? 'Replace trust' : 'Trust device'}
+			</button>
 		</footer>
 	</div>
 </div>

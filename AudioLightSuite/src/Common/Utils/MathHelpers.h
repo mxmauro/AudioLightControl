@@ -5,7 +5,7 @@
 #include <math.h>
 
 #define MATH_EPSILON 1e-5f
-#define MATH_PI      3.14159265358979323846f
+#define MATH_PI 3.14159265358979323846f
 
 // -----------------------------------------------------------------------------
 
@@ -83,6 +83,10 @@ static inline float RmsToDb(_In_ float fRms)
 
 static inline VOID HSV2RGB(_In_ float h, _In_ float s, _In_ float v, _Out_ LPBYTE lpR, _Out_ LPBYTE lpG, _Out_ LPBYTE lpB)
 {
+    float fH, fFrac, fP, fQ, fT;
+    float fR, fG, fB;
+    int iSector;
+
     // h: 0.0 to 1.0
     // s: 0.0 to 1.0
     // v: 0.0 to 1.0
@@ -92,36 +96,45 @@ static inline VOID HSV2RGB(_In_ float h, _In_ float s, _In_ float v, _Out_ LPBYT
         h += 1.0f;
     }
 
-    float fH = h * 6.0f;
-    int iSector = (int)fH;
-    float fFrac = fH - (float)iSector;
-
-    float fP = v * (1.0f - s);
-    float fQ = v * (1.0f - s * fFrac);
-    float fT = v * (1.0f - s * (1.0f - fFrac));
-
-    float fR, fG, fB;
+    fH = h * 6.0f;
+    iSector = (int)fH;
+    fFrac = fH - (float)iSector;
+    fP = v * (1.0f - s);
+    fQ = v * (1.0f - s * fFrac);
+    fT = v * (1.0f - s * (1.0f - fFrac));
 
     switch (iSector)
     {
-        case 0:
-            fR = v; fG = fT; fB = fP;
-            break;
-        case 1:
-            fR = fQ; fG = v; fB = fP;
-            break;
-        case 2:
-            fR = fP; fG = v; fB = fT;
-            break;
-        case 3:
-            fR = fP; fG = fQ; fB = v;
-            break;
-        case 4:
-            fR = fT; fG = fP; fB = v;
-            break;
-        default:
-            fR = v; fG = fP; fB = fQ;
-            break;
+    case 0:
+        fR = v;
+        fG = fT;
+        fB = fP;
+        break;
+    case 1:
+        fR = fQ;
+        fG = v;
+        fB = fP;
+        break;
+    case 2:
+        fR = fP;
+        fG = v;
+        fB = fT;
+        break;
+    case 3:
+        fR = fP;
+        fG = fQ;
+        fB = v;
+        break;
+    case 4:
+        fR = fT;
+        fG = fP;
+        fB = v;
+        break;
+    default:
+        fR = v;
+        fG = fP;
+        fB = fQ;
+        break;
     }
 
     *lpR = (BYTE)(Clamp(fR) * 255.0f);
@@ -146,16 +159,12 @@ static inline VOID HSV2RGBW(_In_ float h, _In_ float s, _In_ float v, _Out_ LPBY
 
 static inline USHORT be16(_In_ USHORT u)
 {
-    return ((u >> 8) & 0x00FF) |
-           ((u << 8) & 0xFF00);
+    return ((u >> 8) & 0x00FF) | ((u << 8) & 0xFF00);
 }
 
 static inline ULONG be32(_In_ ULONG u)
 {
-    return ((u >> 24) & 0x000000FFUL) |
-           ((u >>  8) & 0x0000FF00UL) |
-           ((u <<  8) & 0x00FF0000UL) |
-           ((u << 24) & 0xFF000000UL);
+    return ((u >> 24) & 0x000000FFUL) | ((u >> 8) & 0x0000FF00UL) | ((u << 8) & 0x00FF0000UL) | ((u << 24) & 0xFF000000UL);
 }
 
 class CBiQuad
@@ -200,8 +209,7 @@ public:
     CEnvelope &operator=(_Inout_ CEnvelope &&) = default;
 
     // attack/release in seconds
-    float Process(_In_ float signal, _In_ float sampleRate, _In_ float attackTimeSec,
-                  _In_ float releaseTimeSec);
+    float Process(_In_ float signal, _In_ float sampleRate, _In_ float attackTimeSec, _In_ float releaseTimeSec);
 
 private:
     float m_currentLevel{ 0.0f };

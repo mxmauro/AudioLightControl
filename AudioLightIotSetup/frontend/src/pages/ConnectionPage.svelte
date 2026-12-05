@@ -2,8 +2,12 @@
 import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 import FingerprintIcon from '@lucide/svelte/icons/fingerprint';
-import { decodeBase64Key, getLastHost, isValidHost, normalizeHost } from '../lib/session';
-import { errorMessage } from '../lib/ui';
+import LogInIcon from '@lucide/svelte/icons/log-in';
+import PlugIcon from '@lucide/svelte/icons/plug';
+import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import XIcon from '@lucide/svelte/icons/x';
+import { decodeBase64Key, getLastHost, isValidHost, normalizeHost } from '../core/session';
+import { errorMessage } from '../core/ui';
 
 let {
 	busy = false,
@@ -71,14 +75,23 @@ const openTrustedDevices = (): void => {
 <main class="flex h-full min-h-0 items-center overflow-y-auto p-4">
 	<section class="card bg-surface-100-900 mx-auto w-full max-w-3xl space-y-4 p-4">
 		{#if reconnect}
-			<header><h1 class="text-base font-semibold text-primary-600-400">Reconnecting to device</h1></header>
+			<header>
+				<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+					<RefreshCwIcon class="shrink-0 text-primary-500" aria-hidden="true" />Reconnecting to device
+				</h1>
+			</header>
 			<hr class="border-primary-600-400">
 			<p>{reconnect.username} @ {reconnect.host}</p>
 			<p role="status">{reconnect.countdown === null ? 'Connecting…' : `Retrying in ${reconnect.countdown} seconds…`}</p>
-			<footer class="form-actions"><button class="btn preset-filled" type="button" onclick={oncancelreconnect}>Cancel</button></footer>
+			<footer class="form-actions">
+				<button class="btn preset-filled" type="button" onclick={oncancelreconnect}><XIcon /> Cancel</button>
+			</footer>
 		{:else}
 			<header>
-				<h1 class="text-base font-semibold text-primary-600-400">Connect to a lighting device</h1>
+				<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+					<PlugIcon class="shrink-0 text-primary-500" aria-hidden="true" />Connect to a lighting device
+				</h1>
+				<p class="mt-1 text-sm text-surface-600-400">Enter your device address and credentials to open a secure session.</p>
 			</header>
 			<hr class="border-primary-600-400">
 			<form class="space-y-6" onsubmit={handleSubmit} novalidate>
@@ -135,7 +148,7 @@ const openTrustedDevices = (): void => {
 							Trusted devices
 						</button>
 					</div>
-					<button class="btn preset-filled" type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+					<button class="btn preset-filled" type="submit" disabled={busy}><LogInIcon /> {busy ? 'Connecting…' : 'Connect'}</button>
 				</footer>
 			</form>
 		{/if}

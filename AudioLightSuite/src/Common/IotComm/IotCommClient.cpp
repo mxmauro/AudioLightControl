@@ -19,65 +19,58 @@
 #pragma comment(lib, "Synchronization.lib")
 
 #define HRESULT_FROM_LASTERROR() HRESULT_FROM_WIN32(::GetLastError())
-#define THROW_IF_FAILED_HR(hr) if (FAILED(hr)) { throw (HRESULT)(hr); }
+#define THROW_IF_FAILED_HR(hr)                                                                                                             \
+    if (FAILED(hr))                                                                                                                        \
+    {                                                                                                                                      \
+        throw (HRESULT)(hr);                                                                                                               \
+    }
 
 #define _InterlockedRead(destination) _InterlockedOr(destination, 0)
 
-#define STATE_CONNECTED                        0x0001
-#define STATE_CONNECTING                       0x0002
-#define STATE_CLEANING_UP                      0x0003
-#define STATE_CONNECTION_MASK                  0x0007
+#define STATE_CONNECTED 0x0001
+#define STATE_CONNECTING 0x0002
+#define STATE_CLEANING_UP 0x0003
+#define STATE_CONNECTION_MASK 0x0007
 #define STATE_FLAG_WS_CLOSE_OR_ERROR_CB_CALLED 0x0100
-#define STATE_FLAG_MUST_CHANGE_CREDS           0x0200
+#define STATE_FLAG_MUST_CHANGE_CREDS 0x0200
 
 // -----------------------------------------------------------------------------
 
 static const BYTE aWsLoginV1[11] = { // "ws-login-v1"
-    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E,
-    0x2D, 0x76, 0x31
+    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aWsServerAuthV1[23] = { // "ws-login-v1/server-auth"
-    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E,
-    0x2D, 0x76, 0x31, 0x2F, 0x73, 0x65, 0x72, 0x76,
-    0x65, 0x72, 0x2D, 0x61, 0x75, 0x74, 0x68
+    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E, 0x2D, 0x76, 0x31, 0x2F, 0x73, 0x65, 0x72, 0x76, 0x65, 0x72, 0x2D, 0x61, 0x75, 0x74, 0x68
 };
 
 static const BYTE aWsUserAuthV1[21] = { // "ws-login-v1/user-auth"
-    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E,
-    0x2D, 0x76, 0x31, 0x2F, 0x75, 0x73, 0x65, 0x72,
-    0x2D, 0x61, 0x75, 0x74, 0x68
+    0x77, 0x73, 0x2D, 0x6C, 0x6F, 0x67, 0x69, 0x6E, 0x2D, 0x76, 0x31, 0x2F, 0x75, 0x73, 0x65, 0x72, 0x2D, 0x61, 0x75, 0x74, 0x68
 };
 
 static const BYTE aAuthEnvelopeInfo[14] = { // "mx-iot-auth-v1"
-    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x61,
-    0x75, 0x74, 0x68, 0x2D, 0x76, 0x31
+    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x61, 0x75, 0x74, 0x68, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aSessionMasterInfo[24] = { // "mx-iot-session-master-v1"
-    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x73,
-    0x65, 0x73, 0x73, 0x69, 0x6F, 0x6E, 0x2D, 0x6D,
-    0x61, 0x73, 0x74, 0x65, 0x72, 0x2D, 0x76, 0x31
+    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x73, 0x65, 0x73, 0x73, 0x69,
+    0x6F, 0x6E, 0x2D, 0x6D, 0x61, 0x73, 0x74, 0x65, 0x72, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aWsTransportInfo[12] = { // "mx-iot-ws-v1"
-    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x77,
-    0x73, 0x2D, 0x76, 0x31
+    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x77, 0x73, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aUdpOpenV1[11] = { // "udp-open-v1"
-    0x75, 0x64, 0x70, 0x2D, 0x6F, 0x70, 0x65, 0x6E,
-    0x2D, 0x76, 0x31
+    0x75, 0x64, 0x70, 0x2D, 0x6F, 0x70, 0x65, 0x6E, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aUdpTransportInfo[13] = { // "mx-iot-udp-v1"
-    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x75,
-    0x64, 0x70, 0x2D, 0x76, 0x31
+    0x6D, 0x78, 0x2D, 0x69, 0x6F, 0x74, 0x2D, 0x75, 0x64, 0x70, 0x2D, 0x76, 0x31
 };
 
 static const BYTE aWsChangeCredsV1[14] = { // "ws-chgcreds-v1"
-    0x77, 0x73, 0x2D, 0x63, 0x68, 0x67, 0x63, 0x72,
-    0x65, 0x64, 0x73, 0x2D, 0x76, 0x31
+    0x77, 0x73, 0x2D, 0x63, 0x68, 0x67, 0x63, 0x72, 0x65, 0x64, 0x73, 0x2D, 0x76, 0x31
 };
 
 // -----------------------------------------------------------------------------
@@ -122,9 +115,8 @@ VOID CIotCommClient::OnClose(_In_ CloseCallback_t cCloseCallback) noexcept
 }
 
 HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
-                                _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES],
-                                _In_opt_ DWORD dwTimeoutMs, _In_opt_ HANDLE hAbortEvent,
-                                _In_opt_ VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback,
+                                _In_ const BYTE aRawPrivateKey[CECDsaKeyPair::RAW_PRIVATE_KEY_BYTES], _In_opt_ DWORD dwTimeoutMs,
+                                _In_opt_ HANDLE hAbortEvent, _In_opt_ VerifyDeviceFingerprintCallback_t cVerifyDeviceFingerprintCallback,
                                 _In_opt_ ConnectPreflightCallback_t cPreflight) noexcept
 {
     std::unique_ptr<CHttpClient> cHttpClient;
@@ -213,8 +205,7 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
         do
         {
             nThisConnectionID = _InterlockedIncrement(&m_nConnectionID);
-        }
-        while (nThisConnectionID == 0);
+        } while (nThisConnectionID == 0);
 
         SetConnectionState(STATE_CONNECTING);
     }
@@ -246,27 +237,28 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     // Set super timeout
     if (hAbortEvent || (dwTimeoutMs != 0 && dwTimeoutMs != INFINITE))
     {
-        hRes = cTimedAbortThread.Start([&](_In_ CThread &)-> void
-        {
-            if (hAbortEvent)
+        hRes = cTimedAbortThread.Start(
+            [&](_In_ CThread &) -> void
             {
-                HANDLE hEvents[2];
+                if (hAbortEvent)
+                {
+                    HANDLE hEvents[2];
 
-                hEvents[0] = cTimedAbortThread.GetExitEvent();
-                hEvents[1] = hAbortEvent;
-                if (::WaitForMultipleObjects(2, hEvents, FALSE, dwTimeoutMs ? dwTimeoutMs : INFINITE) != WAIT_OBJECT_0)
-                {
-                    m_cLocalAbortEvent.Set();
+                    hEvents[0] = cTimedAbortThread.GetExitEvent();
+                    hEvents[1] = hAbortEvent;
+                    if (::WaitForMultipleObjects(2, hEvents, FALSE, dwTimeoutMs ? dwTimeoutMs : INFINITE) != WAIT_OBJECT_0)
+                    {
+                        m_cLocalAbortEvent.Set();
+                    }
                 }
-            }
-            else
-            {
-                if (::WaitForSingleObject(cTimedAbortThread.GetExitEvent(), dwTimeoutMs) != WAIT_OBJECT_0)
+                else
                 {
-                    m_cLocalAbortEvent.Set();
+                    if (::WaitForSingleObject(cTimedAbortThread.GetExitEvent(), dwTimeoutMs) != WAIT_OBJECT_0)
+                    {
+                        m_cLocalAbortEvent.Set();
+                    }
                 }
-            }
-        });
+            });
         if (FAILED(hRes))
         {
             goto done;
@@ -326,16 +318,12 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
                     std::string strTemp;
                     HRESULT hRes;
 
-                    j = nlohmann::json::parse(
-                        reinterpret_cast<const char *>(cRespBody->data()),
-                        reinterpret_cast<const char *>(cRespBody->data()) + cRespBody->size()
-                    );
+                    j = nlohmann::json::parse(reinterpret_cast<const char *>(cRespBody->data()),
+                                              reinterpret_cast<const char *>(cRespBody->data()) + cRespBody->size());
 
-                    if (!(j.contains("token") && j["token"].is_string() &&
-                          j.contains("serverNonce") && j["serverNonce"].is_string() &&
-                          j.contains("serverPublicKey") && j["serverPublicKey"].is_string() &&
-                          j.contains("devicePublicKey") && j["devicePublicKey"].is_string() &&
-                          j.contains("deviceSignature") && j["deviceSignature"].is_string() &&
+                    if (!(j.contains("token") && j["token"].is_string() && j.contains("serverNonce") && j["serverNonce"].is_string() &&
+                          j.contains("serverPublicKey") && j["serverPublicKey"].is_string() && j.contains("devicePublicKey") &&
+                          j["devicePublicKey"].is_string() && j.contains("deviceSignature") && j["deviceSignature"].is_string() &&
                           j.contains("maxPacketSize") && j["maxPacketSize"].is_number_unsigned()))
                     {
                         throw IOTCOMM_E_UNEXPECTED_SERVER_RESPONSE;
@@ -484,8 +472,8 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     }
     memcpy(aSalt, cSha256.GetHash(), sizeof(aSalt));
 
-    hRes = Hkdf::Sha256DeriveKey(aSharedSecret, sizeof(aSharedSecret), aSalt, sizeof(aSalt), aAuthEnvelopeInfo,
-                                 sizeof(aAuthEnvelopeInfo), aAuthKey, sizeof(aAuthKey));
+    hRes = Hkdf::Sha256DeriveKey(aSharedSecret, sizeof(aSharedSecret), aSalt, sizeof(aSalt), aAuthEnvelopeInfo, sizeof(aAuthEnvelopeInfo),
+                                 aAuthKey, sizeof(aAuthKey));
     if (FAILED(hRes))
     {
         goto done;
@@ -602,14 +590,11 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
                     std::string strTemp;
                     HRESULT hRes;
 
-                    j = nlohmann::json::parse(
-                        reinterpret_cast<const char *>(cRespBody->data()),
-                        reinterpret_cast<const char *>(cRespBody->data()) + cRespBody->size()
-                    );
+                    j = nlohmann::json::parse(reinterpret_cast<const char *>(cRespBody->data()),
+                                              reinterpret_cast<const char *>(cRespBody->data()) + cRespBody->size());
 
-                    if (!(j.contains("wsNonce") && j["wsNonce"].is_string() &&
-                          j.contains("mustChangeCredentials") && j["mustChangeCredentials"].is_boolean() &&
-                          j.contains("isAdmin") && j["isAdmin"].is_boolean() &&
+                    if (!(j.contains("wsNonce") && j["wsNonce"].is_string() && j.contains("mustChangeCredentials") &&
+                          j["mustChangeCredentials"].is_boolean() && j.contains("isAdmin") && j["isAdmin"].is_boolean() &&
                           j.contains("wsTicket") && j["wsTicket"].is_string()))
                     {
                         throw IOTCOMM_E_UNEXPECTED_SERVER_RESPONSE;
@@ -654,8 +639,8 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     }
 
     // Derive retained session master key
-    hRes = Hkdf::Sha256DeriveKey(aSharedSecret, sizeof(aSharedSecret), aSalt, sizeof(aSalt), aSessionMasterInfo,
-                                 sizeof(aSessionMasterInfo), aSessionMasterKeyTemp, sizeof(aSessionMasterKeyTemp));
+    hRes = Hkdf::Sha256DeriveKey(aSharedSecret, sizeof(aSharedSecret), aSalt, sizeof(aSalt), aSessionMasterInfo, sizeof(aSessionMasterInfo),
+                                 aSessionMasterKeyTemp, sizeof(aSessionMasterKeyTemp));
     if (FAILED(hRes))
     {
         goto done;
@@ -703,10 +688,9 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     sHttpClientRequest.szUrlW = strUrl.c_str();
     sHttpClientRequest.lpszHeadersW = lpszWsHeadersW;
     sHttpClientRequest.nHeadersCount = _countof(lpszWsHeadersW);
-    sHttpClientRequest.cWsDataReceivedCallback = [this](_In_ const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText)
-    {
-        this->OnWsMessage(lpData, nDataLen, bIsText);
-    };
+    sHttpClientRequest.cWsDataReceivedCallback = [this](_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen,
+                                                       _In_ BOOL bIsText)
+    { this->OnWsMessage(lpData, nDataLen, bIsText); };
     sHttpClientRequest.cWsClosedCallback = [this](_In_ USHORT nCode, _In_z_ LPCSTR szReasonA)
     {
         this->OnWsClose(nCode, szReasonA);
@@ -886,12 +870,12 @@ CIotCommClient::LinkState_t CIotCommClient::GetLinkState() const noexcept
 {
     switch (_InterlockedRead(&m_nState) & STATE_CONNECTION_MASK)
     {
-        case STATE_CONNECTING:
-            return LinkStateConnecting;
-        case STATE_CONNECTED:
-            return LinkStateConnected;
-        case STATE_CLEANING_UP:
-            return LinkStateDisconnecting;
+    case STATE_CONNECTING:
+        return LinkStateConnecting;
+    case STATE_CONNECTED:
+        return LinkStateConnected;
+    case STATE_CLEANING_UP:
+        return LinkStateDisconnecting;
     }
     return LinkStateDisconnected;
 }
@@ -900,7 +884,8 @@ BOOL CIotCommClient::MustChangeCredentials() const noexcept
 {
     return ((_InterlockedRead(&m_nState) & (STATE_CONNECTION_MASK | STATE_FLAG_MUST_CHANGE_CREDS)) ==
             (STATE_CONNECTED | STATE_FLAG_MUST_CHANGE_CREDS))
-           ? TRUE : FALSE;
+               ? TRUE
+               : FALSE;
 }
 
 HRESULT CIotCommClient::SendCommand(_In_ USHORT nCmd, _In_reads_bytes_(nPayloadLen) LPCVOID lpPayload, _In_ SIZE_T nPayloadLen)
@@ -937,10 +922,12 @@ HRESULT CIotCommClient::SendCommand(_In_ USHORT nCmd, _In_reads_bytes_(nPayloadL
 }
 
 HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_bytes_opt_(nPayloadLen) LPCVOID lpPayload,
-                                                _In_ SIZE_T nPayloadLen, _Out_ std::vector<BYTE> &reply) noexcept
+                                                _In_ SIZE_T nPayloadLen, _Out_ std::vector<BYTE> &reply,
+                                                _In_opt_ HANDLE hAbortEvent) noexcept
 {
     PendingReply_t sPendingReply = {};
     ULONGLONG ullTxCounter;
+    ULONGLONG ullDeadline;
     HRESULT hRes;
 
     reply.clear();
@@ -960,10 +947,14 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
             CMutex::CAutoLock cPendingRepliesLock(m_cPendingRepliesMutex);
 
             ullTxCounter = GetNextTxCounter();
-            hRes = TranslateToHresult([&]
+            hRes = TranslateToHresult([&]()
             {
                 m_mapPendingReplies.insert_or_assign(ullTxCounter, &sPendingReply);
             });
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
 
             // Try to send
             hRes = EncryptAndSend(nCmd, lpPayload, nPayloadLen);
@@ -979,7 +970,8 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
         }
     }
 
-    // Wait until the pending reply is fulfilled
+    // Bound the wait even if the peer keeps the connection open without replying.
+    ullDeadline = ::GetTickCount64() + 5000;
     for (;;)
     {
         HRESULT hrExpected = S_FALSE;
@@ -990,7 +982,8 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
             break;
         }
 
-        if ((_InterlockedRead(&m_nState) & STATE_CONNECTION_MASK) != STATE_CONNECTED)
+        if ((_InterlockedRead(&m_nState) & STATE_CONNECTION_MASK) != STATE_CONNECTED || ::GetTickCount64() >= ullDeadline ||
+            (hAbortEvent && ::WaitForSingleObject(hAbortEvent, 0) == WAIT_OBJECT_0))
         {
             CMutex::CAutoLock cPendingRepliesLock(m_cPendingRepliesMutex);
 
@@ -1002,7 +995,10 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
                     m_mapPendingReplies.erase(it);
                 }
 
-                hRes = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+                hRes = ((_InterlockedRead(&m_nState) & STATE_CONNECTION_MASK) == STATE_CONNECTED &&
+                        (!hAbortEvent || ::WaitForSingleObject(hAbortEvent, 0) != WAIT_OBJECT_0))
+                           ? HRESULT_FROM_WIN32(ERROR_TIMEOUT)
+                           : HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 _InterlockedExchange(&sPendingReply.hRes, hRes);
             }
             if (hRes != S_FALSE)
@@ -1012,6 +1008,11 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
         }
 
         ::WaitOnAddress(&sPendingReply.hRes, &hrExpected, sizeof(hrExpected), 50);
+    }
+    // The callback signals the result before it finishes using the pending reply's address.
+    // Wait for it to leave the reply lock before destroying the stack-owned object.
+    {
+        CMutex::CAutoLock cPendingRepliesLock(m_cPendingRepliesMutex);
     }
     if (FAILED(hRes))
     {
@@ -1024,7 +1025,7 @@ HRESULT CIotCommClient::SendCommandAndWaitReply(_In_ USHORT nCmd, _In_reads_byte
     // Done
     return S_OK;
 }
-CIotCommClient::CCommandResult CIotCommClient::OpenUdpChannel()
+CIotCommClient::CCommandResult CIotCommClient::OpenUdpChannel(_In_opt_ HANDLE hAbortEvent)
 {
     BYTE aClientUdpNonce[NONCE_SIZE]{};
     BYTE aSessionMasterKeyLocal[AES_KEY_LEN]{};
@@ -1057,7 +1058,7 @@ CIotCommClient::CCommandResult CIotCommClient::OpenUdpChannel()
             return CCommandResult(E_FAIL);
         }
 
-        hRes = SendCommandAndWaitReply(CMD_UDP_OPEN, aClientUdpNonce, sizeof(aClientUdpNonce), vecReply);
+        hRes = SendCommandAndWaitReply(CMD_UDP_OPEN, aClientUdpNonce, sizeof(aClientUdpNonce), vecReply, hAbortEvent);
         if (FAILED(hRes))
         {
             return CCommandResult(hRes);
@@ -1217,8 +1218,7 @@ HRESULT CIotCommClient::SendUdpCommand(_In_ USHORT nCmd, _In_reads_bytes_(nPaylo
 
 CIotCommClient::CCommandResult CIotCommClient::CreateUserCommand(_In_z_ LPCSTR szUserNameA,
                                                                  _In_reads_bytes_(nPublicKeyLen) LPCVOID lpPublicKey,
-                                                                 _In_ SIZE_T nPublicKeyLen,
-                                                                 _In_opt_ BYTE uFlags)
+                                                                 _In_ SIZE_T nPublicKeyLen, _In_opt_ BYTE uFlags)
 {
     CECDsaKeyPair cECDsa;
     SIZE_T nUserNameLen;
@@ -1376,8 +1376,8 @@ CIotCommClient::CCommandResult CIotCommClient::ChangeUserCredentialsCommand(_In_
     HRESULT hRes;
 
     // Verify parameters
-    if ((!lpOldPrivateKey) || nOldPrivateKeyLen != CP256KeyPair::RAW_PRIVATE_KEY_BYTES ||
-        (!lpNewPublicKey) || nNewPublicKeyLen != CP256KeyPair::RAW_PUBLIC_KEY_BYTES)
+    if ((!lpOldPrivateKey) || nOldPrivateKeyLen != CP256KeyPair::RAW_PRIVATE_KEY_BYTES || (!lpNewPublicKey) ||
+        nNewPublicKeyLen != CP256KeyPair::RAW_PUBLIC_KEY_BYTES)
     {
         return CCommandResult(E_INVALIDARG);
     }
@@ -1500,7 +1500,8 @@ CIotCommClient::CCommandResult CIotCommClient::BuildCommandResultFromStandardRep
     }
 
     // Extract message
-    for (nMsgLen = 4; nMsgLen < nDataLen && lpData[nMsgLen] != 0; nMsgLen++);
+    for (nMsgLen = 4; nMsgLen < nDataLen && lpData[nMsgLen] != 0; nMsgLen++)
+        ;
     hRes = Utf8BytesToWstring(lpData + 4, nMsgLen - 4, strMessage);
     if (FAILED(hRes))
     {
@@ -1520,12 +1521,11 @@ LONG CIotCommClient::SetConnectionState(_In_ LONG nConnState) noexcept
     {
         initVal = newVal;
         newVal = _InterlockedCompareExchange(&m_nState, (initVal & (~STATE_CONNECTION_MASK)) | nConnState, initVal);
-    }
-    while (newVal != initVal);
+    } while (newVal != initVal);
     return initVal & STATE_CONNECTION_MASK;
 }
 
-VOID CIotCommClient::OnWsMessage(_In_ const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText)
+VOID CIotCommClient::OnWsMessage(_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText)
 {
     BYTE nVersion;
     USHORT nCmd = 0;
@@ -1627,7 +1627,7 @@ VOID CIotCommClient::OnWsMessage(_In_ const BYTE *lpData, _In_ SIZE_T nDataLen, 
 
                 // Try to decrypt
                 hRes = m_cServerAes.Decrypt(lpData + nHeaderLen, nDataLen - nHeaderLen, aIV, SESSION_IV_LEN, lpData, nHeaderLen,
-                                           vecInput.empty() ? &uEmptyPlaintext : vecInput.data());
+                                            vecInput.empty() ? &uEmptyPlaintext : vecInput.data());
                 if (hRes == S_FALSE)
                 {
                     nIntErrCode = WINHTTP_WEB_SOCKET_INVALID_PAYLOAD_CLOSE_STATUS;
@@ -1648,7 +1648,7 @@ VOID CIotCommClient::OnWsMessage(_In_ const BYTE *lpData, _In_ SIZE_T nDataLen, 
                 {
                     OnCommandReply(nCmd, vecInput, ullReplyCounter);
                 }
-done_in_lock:;
+            done_in_lock:;
             }
             else
             {
@@ -1657,7 +1657,7 @@ done_in_lock:;
                 szIntErrReasonA = "Protocol error: unsupported version";
             }
 
-done:
+        done:
             // If an error happened, try to close gracefully
             if (nIntErrCode != 0)
             {
@@ -1694,9 +1694,7 @@ VOID CIotCommClient::OnWsClose(_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA)
 
 VOID CIotCommClient::OnWsError(_In_ HRESULT hRes, _In_ BOOL bIsRead)
 {
-    NotifyClose(WINHTTP_WEB_SOCKET_SERVER_ERROR_CLOSE_STATUS,
-                bIsRead ? "Comm error: Read failed" : "Comm error: Write failed",
-                hRes);
+    NotifyClose(WINHTTP_WEB_SOCKET_SERVER_ERROR_CLOSE_STATUS, bIsRead ? "Comm error: Read failed" : "Comm error: Write failed", hRes);
 }
 
 ULONGLONG CIotCommClient::GetNextTxCounter() const
@@ -1739,9 +1737,9 @@ HRESULT CIotCommClient::EncryptAndSend(_In_ USHORT nCmd, _In_reads_bytes_opt_(nD
 
     // Header { v(1) | cmd(2) | flags(1) | counter(8) }
     lpHeader = m_vecOutput.data();
-    lpHeader[0] = VERSION; // v
-    writeUint16BE(lpHeader + 1, nCmd); //cmd
-    lpHeader[3] = 0; // flags
+    lpHeader[0] = VERSION;                           // v
+    writeUint16BE(lpHeader + 1, nCmd);               // cmd
+    lpHeader[3] = 0;                                 // flags
     writeUint64BE(lpHeader + 4, m_ullNextTxCounter); // counter
 
     // Build IV
@@ -1753,7 +1751,7 @@ HRESULT CIotCommClient::EncryptAndSend(_In_ USHORT nCmd, _In_reads_bytes_opt_(nD
 
     // Encrypt data
     hRes = m_cClientAes.Encrypt(lpData, nDataLen, aIV, SESSION_IV_LEN, lpHeader, WS_COMMON_HEADER_LEN,
-                                 m_vecOutput.data() + WS_COMMON_HEADER_LEN);
+                                m_vecOutput.data() + WS_COMMON_HEADER_LEN);
     if (FAILED(hRes))
     {
         return hRes;
@@ -1822,7 +1820,7 @@ HRESULT CIotCommClient::EncryptAndSendUdp(_In_ USHORT nCmd, _In_reads_bytes_opt_
     }
 
     hRes = m_cUdpClientAes.Encrypt(lpData, nDataLen, aIV, SESSION_IV_LEN, lpHeader, UDP_PACKET_HEADER_LEN,
-                                    m_vecUdpOutput.data() + UDP_PACKET_HEADER_LEN);
+                                   m_vecUdpOutput.data() + UDP_PACKET_HEADER_LEN);
     if (FAILED(hRes))
     {
         return hRes;
@@ -2064,15 +2062,17 @@ static SIZE_T ValidateUserName(_In_z_ LPCSTR szUserNameA)
 
 static BOOL IsValidHostname(_In_z_ LPCWSTR szHostNameW)
 {
-    union {
+    union
+    {
         IN_ADDR sAddr4;
         IN6_ADDR sAddr6;
     } u;
 
     return (szHostNameW[0] != 0 && wcslen(szHostNameW) <= 255 &&
-            (::InetPtonW(AF_INET, szHostNameW, &u.sAddr4) == 1 ||
-             ::InetPtonW(AF_INET6, szHostNameW, &u.sAddr6) == 1 ||
-             ::DnsValidateName_W(szHostNameW, DnsNameDomain) == ERROR_SUCCESS)) ? TRUE : FALSE;
+            (::InetPtonW(AF_INET, szHostNameW, &u.sAddr4) == 1 || ::InetPtonW(AF_INET6, szHostNameW, &u.sAddr6) == 1 ||
+             ::DnsValidateName_W(szHostNameW, DnsNameDomain) == ERROR_SUCCESS))
+               ? TRUE
+               : FALSE;
 }
 
 static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
@@ -2086,7 +2086,8 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
     if (*szHostNameAndPortW == L'[')
     {
         // Extract IPv6 between square brackets
-        for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++);
+        for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++)
+            ;
         if (*sW == 0)
         {
             return FALSE;
@@ -2169,27 +2170,30 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
 static HRESULT ExtractHostname(_In_z_ LPCWSTR szHostNameAndPortW, _Out_ std::wstring &strHostname) noexcept
 {
     LPCWSTR sW;
+    HRESULT hRes;
 
     if (!szHostNameAndPortW)
     {
         return E_INVALIDARG;
     }
 
-    try
+    if (*szHostNameAndPortW == L'[')
     {
-        if (*szHostNameAndPortW == L'[')
+        sW = wcschr(szHostNameAndPortW + 1, L']');
+        if (!sW || sW == szHostNameAndPortW + 1)
         {
-            sW = wcschr(szHostNameAndPortW + 1, L']');
-            if (!sW || sW == szHostNameAndPortW + 1)
-            {
-                return E_INVALIDARG;
-            }
-
-            strHostname.assign(szHostNameAndPortW + 1, sW);
+            return E_INVALIDARG;
         }
-        else
+        hRes = TranslateToHresult([&]()
         {
-            sW = wcschr(szHostNameAndPortW, L':');
+            strHostname.assign(szHostNameAndPortW + 1, sW);
+        });
+    }
+    else
+    {
+        sW = wcschr(szHostNameAndPortW, L':');
+        hRes = TranslateToHresult([&]()
+        {
             if (!sW)
             {
                 strHostname = szHostNameAndPortW;
@@ -2198,11 +2202,11 @@ static HRESULT ExtractHostname(_In_z_ LPCWSTR szHostNameAndPortW, _Out_ std::wst
             {
                 strHostname.assign(szHostNameAndPortW, sW);
             }
-        }
+        });
     }
-    catch (const std::bad_alloc &)
+    if (FAILED(hRes))
     {
-        return E_OUTOFMEMORY;
+        return hRes;
     }
 
     return strHostname.empty() ? E_INVALIDARG : S_OK;
@@ -2216,7 +2220,7 @@ static __forceinline USHORT readUint16BE(_In_reads_bytes_(2) const BYTE *p)
 static __forceinline VOID writeUint16BE(_Out_writes_bytes_(2) LPBYTE p, _In_ USHORT v)
 {
     p[0] = (BYTE)((v >> 8) & 0xFF);
-    p[1] = (BYTE)( v       & 0xFF);
+    p[1] = (BYTE)(v & 0xFF);
 }
 
 static __forceinline DWORD readUint32BE(_In_reads_bytes_(4) const BYTE *p)
@@ -2228,8 +2232,8 @@ static __forceinline void writeUint32BE(_Out_writes_bytes_(4) LPBYTE p, _In_ DWO
 {
     p[0] = (BYTE)((v >> 24) & 0xFF);
     p[1] = (BYTE)((v >> 16) & 0xFF);
-    p[2] = (BYTE)((v >>  8) & 0xFF);
-    p[3] = (BYTE)( v        & 0xFF);
+    p[2] = (BYTE)((v >> 8) & 0xFF);
+    p[3] = (BYTE)(v & 0xFF);
 }
 
 static __forceinline ULONGLONG readUint64BE(_In_reads_bytes_(8) const BYTE *p)

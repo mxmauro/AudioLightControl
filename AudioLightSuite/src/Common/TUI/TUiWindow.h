@@ -16,6 +16,7 @@ protected:
     CTUiWindow() noexcept = default;
     CTUiWindow(_In_ const CTUiWindow &) = delete;
     CTUiWindow(_Inout_ CTUiWindow &&) = delete;
+
 public:
     ~CTUiWindow() noexcept;
 
@@ -42,7 +43,7 @@ public:
         return m_lpTerminalControl;
     };
 
-    GuiTerminal::Control* Terminal() const noexcept
+    GuiTerminal::Control *Terminal() const noexcept
     {
         return m_lpTerminalControl;
     };

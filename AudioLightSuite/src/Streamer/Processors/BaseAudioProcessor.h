@@ -17,6 +17,7 @@ protected:
     CBaseAudioProcessor() noexcept = default;
     CBaseAudioProcessor(_In_ const CBaseAudioProcessor &) = delete;
     CBaseAudioProcessor(_Inout_ CBaseAudioProcessor &&) = delete;
+
 public:
     ~CBaseAudioProcessor() noexcept = default;
 

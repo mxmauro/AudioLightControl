@@ -2,7 +2,7 @@
 
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
-#include "..\AppConfig.h"
+#include "..\Config\AppConfig.h"
 #include "..\Effects\LightingEffects.h"
 #include "Utils\RwMutex.h"
 #include <algorithm>
@@ -80,8 +80,7 @@ private:
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
 
     VOID RenderUniversePreview() noexcept;
-    VOID WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOOL bFixed, _In_ BYTE uRed, _In_ BYTE uGreen,
-                      _In_ BYTE uBlue) noexcept;
+    VOID WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOOL bFixed, _In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue) noexcept;
 
 private:
     std::vector<CConfig::DmxFixture> m_vecConfigFixtures;
@@ -95,4 +94,3 @@ private:
     CRwMutex m_cCurrentStateRwMutex;
     CurrentState_t m_sCurrentState{};
 };
-

@@ -45,11 +45,12 @@ public:
         try
         {
             cThreadRoutine = std::move(cThreadRoutine);
-            m_thread = std::thread([this, cThreadRoutine]()
-            {
-                cThreadRoutine(*this);
-                ::SetEvent(m_hThreadExitEvent);
-            });
+            m_thread = std::thread(
+                [this, cThreadRoutine]()
+                {
+                    cThreadRoutine(*this);
+                    ::SetEvent(m_hThreadExitEvent);
+                });
         }
         catch (const std::system_error &ex)
         {

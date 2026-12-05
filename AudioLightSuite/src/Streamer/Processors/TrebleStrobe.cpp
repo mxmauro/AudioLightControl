@@ -12,8 +12,8 @@ static UINT32 MillisecondsToSamples(_In_ UINT32 ulMilliseconds, _In_ UINT32 ulSa
 static float RangeEnergy(_In_ const std::vector<float> &vecMagnitudes, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate,
                          _In_ float fStartHz, _In_ float fEndHz) noexcept;
 static float RangeFlux(_In_ const std::vector<float> &vecMagnitudes, _In_ const std::vector<float> &vecPreviousMagnitudes,
-                       _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate,
-                       _In_ float fStartHz, _In_ float fEndHz) noexcept;
+                       _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate, _In_ float fStartHz,
+                       _In_ float fEndHz) noexcept;
 static LPCWSTR GetEventReasonText(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept;
 static LPCWSTR GetEventReasonColor(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept;
 
@@ -167,7 +167,7 @@ VOID CTrebleStrobeAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &sF
             {
                 GetBackground(fBackgroundMedian, fBackgroundMad);
                 fAdaptiveThreshold = MathHelpers::Max(m_sConfig.fMinimumCandidateSignal,
-                                                       fBackgroundMedian + m_sConfig.fBackgroundDeviationMultiplier * fBackgroundMad);
+                                                      fBackgroundMedian + m_sConfig.fBackgroundDeviationMultiplier * fBackgroundMad);
                 m_fLastCandidateSignal = sFeature.fCandidateSignal;
                 m_fLastAdaptiveThreshold = fAdaptiveThreshold;
                 if (sFeature.fCandidateSignal >= fAdaptiveThreshold)
@@ -277,8 +277,8 @@ BOOL CTrebleStrobeAudioProcessor::ComputeSpectralHop(_In_ ULONGLONG ullHopEndSam
 
     for (UINT32 i = 0; i < m_vecCurrentMagnitudes.size(); i++)
     {
-        const float fFrequency = static_cast<float>(i) * static_cast<float>(m_ulSampleRate) /
-                                 static_cast<float>(m_sConfig.ulStftWindowSamples);
+        const float fFrequency =
+            static_cast<float>(i) * static_cast<float>(m_ulSampleRate) / static_cast<float>(m_sConfig.ulStftWindowSamples);
         const float fMagnitude = std::abs(m_vecFftWork[i]) / static_cast<float>(m_sConfig.ulStftWindowSamples);
 
         m_vecCurrentMagnitudes[i] = fMagnitude;
@@ -292,34 +292,33 @@ BOOL CTrebleStrobeAudioProcessor::ComputeSpectralHop(_In_ ULONGLONG ullHopEndSam
 
     sFeature.ullHopEndSample = ullHopEndSample;
     sFeature.ullHopStartSample = ullHopEndSample - m_ulHopSamples;
-    sFeature.fLowEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate,
-                                      m_sConfig.fLowBandStartHz, m_sConfig.fLowBandEndHz);
-    sFeature.fMidEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate,
-                                      m_sConfig.fMidBandStartHz, m_sConfig.fMidBandEndHz);
-    sFeature.fHighEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate,
-                                       m_sConfig.fHighBandStartHz, m_sConfig.fHighBandEndHz);
+    sFeature.fLowEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fLowBandStartHz,
+                                      m_sConfig.fLowBandEndHz);
+    sFeature.fMidEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fMidBandStartHz,
+                                      m_sConfig.fMidBandEndHz);
+    sFeature.fHighEnergy = RangeEnergy(m_vecCurrentMagnitudes, m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fHighBandStartHz,
+                                       m_sConfig.fHighBandEndHz);
     sFeature.fLowFlux = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
                                   m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fLowBandStartHz, m_sConfig.fLowBandEndHz);
     sFeature.fMidFlux = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
                                   m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fMidBandStartHz, m_sConfig.fMidBandEndHz);
     sFeature.fHighFlux = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
                                    m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fHighBandStartHz, m_sConfig.fHighBandEndHz);
-    sFeature.fHighFluxLower = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
-                                        m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fHighBandStartHz,
-                                        m_sConfig.fHighBandSplit1Hz);
-    sFeature.fHighFluxMiddle = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
-                                         m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fHighBandSplit1Hz,
-                                         m_sConfig.fHighBandSplit2Hz);
-    sFeature.fHighFluxUpper = RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid,
-                                        m_sConfig.ulStftWindowSamples, m_ulSampleRate, m_sConfig.fHighBandSplit2Hz,
-                                        m_sConfig.fHighBandEndHz);
-    sFeature.ulHighBroadbandCoverage = (sFeature.fHighFluxLower >= 0.10f ? 1U : 0U) +
-                                        (sFeature.fHighFluxMiddle >= 0.10f ? 1U : 0U) +
-                                        (sFeature.fHighFluxUpper >= 0.10f ? 1U : 0U);
-    sFeature.fHighFlatness = (ulHighBinCount > 0) ? MathHelpers::Clamp(expf(static_cast<float>(lfLogMagnitude / ulHighBinCount)) /
-                                                                           (static_cast<float>(lfHighMagnitude / ulHighBinCount) +
-                                                                           MATH_EPSILON))
-                                                   : 0.0f;
+    sFeature.fHighFluxLower =
+        RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid, m_sConfig.ulStftWindowSamples,
+                  m_ulSampleRate, m_sConfig.fHighBandStartHz, m_sConfig.fHighBandSplit1Hz);
+    sFeature.fHighFluxMiddle =
+        RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid, m_sConfig.ulStftWindowSamples,
+                  m_ulSampleRate, m_sConfig.fHighBandSplit1Hz, m_sConfig.fHighBandSplit2Hz);
+    sFeature.fHighFluxUpper =
+        RangeFlux(m_vecCurrentMagnitudes, m_vecPreviousMagnitudes, m_bPreviousMagnitudesValid, m_sConfig.ulStftWindowSamples,
+                  m_ulSampleRate, m_sConfig.fHighBandSplit2Hz, m_sConfig.fHighBandEndHz);
+    sFeature.ulHighBroadbandCoverage = (sFeature.fHighFluxLower >= 0.10f ? 1U : 0U) + (sFeature.fHighFluxMiddle >= 0.10f ? 1U : 0U) +
+                                       (sFeature.fHighFluxUpper >= 0.10f ? 1U : 0U);
+    sFeature.fHighFlatness = (ulHighBinCount > 0)
+                                 ? MathHelpers::Clamp(expf(static_cast<float>(lfLogMagnitude / ulHighBinCount)) /
+                                                      (static_cast<float>(lfHighMagnitude / ulHighBinCount) + MATH_EPSILON))
+                                 : 0.0f;
     sFeature.fHighToMidRatio = MathHelpers::Clamp(sFeature.fHighEnergy / (sFeature.fMidEnergy + MATH_EPSILON));
     sFeature.fCandidateSignal = sFeature.fHighFlux * sqrtf(sFeature.fHighEnergy);
 
@@ -395,10 +394,10 @@ VOID CTrebleStrobeAudioProcessor::UpdateCandidate(_In_ const Feature_t &sFeature
 VOID CTrebleStrobeAudioProcessor::ResolveCandidate(_In_ UINT64 ullCallbackQpcPosition) noexcept
 {
     const Feature_t &sFeature = m_sCandidate.sFeature;
-    const float fPostHighEnergy = (m_sCandidate.ulPostFeatureCount > 0) ?
-                                  m_sCandidate.fPostHighEnergy / static_cast<float>(m_sCandidate.ulPostFeatureCount) : 0.0f;
-    const float fPostMidEnergy = (m_sCandidate.ulPostFeatureCount > 0) ?
-                                 m_sCandidate.fPostMidEnergy / static_cast<float>(m_sCandidate.ulPostFeatureCount) : 0.0f;
+    const float fPostHighEnergy =
+        (m_sCandidate.ulPostFeatureCount > 0) ? m_sCandidate.fPostHighEnergy / static_cast<float>(m_sCandidate.ulPostFeatureCount) : 0.0f;
+    const float fPostMidEnergy =
+        (m_sCandidate.ulPostFeatureCount > 0) ? m_sCandidate.fPostMidEnergy / static_cast<float>(m_sCandidate.ulPostFeatureCount) : 0.0f;
     const float fAttack = MathHelpers::Clamp((m_sCandidate.fPeakSignal - m_sCandidate.fCandidateThreshold) /
                                              MathHelpers::Max(m_sCandidate.fCandidateThreshold, MATH_EPSILON));
     const float fHighRatio = MathHelpers::Clamp((sFeature.fHighToMidRatio - 0.40f) / 1.60f);
@@ -414,16 +413,15 @@ VOID CTrebleStrobeAudioProcessor::ResolveCandidate(_In_ UINT64 ullCallbackQpcPos
     sEvent.ullSampleIndex = sFeature.ullHopStartSample;
     sEvent.ullCaptureQpcPosition = m_sCandidate.ullCaptureQpcPosition;
     sEvent.ullEmissionQpcPosition = static_cast<UINT64>(qpcNow.QuadPart);
-    sEvent.fHiHatConfidence = MathHelpers::Clamp(0.65f * fAttack + 0.15f * sFeature.fHighFlatness +
-                                                 0.10f * fHighRatio + 0.10f * fBroadbandCoverage);
-    sEvent.fCymbalConfidence = MathHelpers::Clamp(0.55f * fAttack + 0.20f * sFeature.fHighFlatness +
-                                                  0.10f * fSustain + 0.10f * fBroadbandCoverage + 0.05f * fHighRatio);
-    sEvent.fVocalEvidence = MathHelpers::Clamp(0.45f * (1.0f - fAttack) * fMidDominance +
-                                               0.35f * (1.0f - sFeature.fHighFlux) + 0.20f * (1.0f - fHighRatio));
-    sEvent.fSnareEvidence = MathHelpers::Clamp(0.50f * sFeature.fLowFlux + 0.40f * sFeature.fMidFlux +
-                                               0.10f * (1.0f - fHighRatio));
-    sEvent.fGuitarEvidence = MathHelpers::Clamp(0.55f * (1.0f - sFeature.fHighFlatness) * (1.0f - fAttack) +
-                                                0.30f * fMidDominance + 0.15f * (1.0f - sFeature.fHighFlux));
+    sEvent.fHiHatConfidence =
+        MathHelpers::Clamp(0.65f * fAttack + 0.15f * sFeature.fHighFlatness + 0.10f * fHighRatio + 0.10f * fBroadbandCoverage);
+    sEvent.fCymbalConfidence = MathHelpers::Clamp(0.55f * fAttack + 0.20f * sFeature.fHighFlatness + 0.10f * fSustain +
+                                                  0.10f * fBroadbandCoverage + 0.05f * fHighRatio);
+    sEvent.fVocalEvidence =
+        MathHelpers::Clamp(0.45f * (1.0f - fAttack) * fMidDominance + 0.35f * (1.0f - sFeature.fHighFlux) + 0.20f * (1.0f - fHighRatio));
+    sEvent.fSnareEvidence = MathHelpers::Clamp(0.50f * sFeature.fLowFlux + 0.40f * sFeature.fMidFlux + 0.10f * (1.0f - fHighRatio));
+    sEvent.fGuitarEvidence = MathHelpers::Clamp(0.55f * (1.0f - sFeature.fHighFlatness) * (1.0f - fAttack) + 0.30f * fMidDominance +
+                                                0.15f * (1.0f - sFeature.fHighFlux));
     sEvent.fHighFlatness = sFeature.fHighFlatness;
     sEvent.fHighToMidRatio = sFeature.fHighToMidRatio;
 
@@ -434,13 +432,13 @@ VOID CTrebleStrobeAudioProcessor::ResolveCandidate(_In_ UINT64 ullCallbackQpcPos
     sEvent.fLookAheadMs = static_cast<float>(m_ulConfirmationLookAheadSamples) * 1000.0f / static_cast<float>(m_ulSampleRate);
     if (m_ullQpcFrequency != 0 && sEvent.ullEmissionQpcPosition >= ullCallbackQpcPosition)
     {
-        sEvent.fComputationMs = static_cast<float>((sEvent.ullEmissionQpcPosition - ullCallbackQpcPosition) * 1000.0 /
-                                                    static_cast<double>(m_ullQpcFrequency));
+        sEvent.fComputationMs =
+            static_cast<float>((sEvent.ullEmissionQpcPosition - ullCallbackQpcPosition) * 1000.0 / static_cast<double>(m_ullQpcFrequency));
     }
     if (m_ullQpcFrequency != 0 && ullCallbackQpcPosition >= sEvent.ullCaptureQpcPosition && sEvent.ullCaptureQpcPosition != 0)
     {
-        sEvent.fCaptureBlockingMs = static_cast<float>((ullCallbackQpcPosition - sEvent.ullCaptureQpcPosition) * 1000.0 /
-                                                        static_cast<double>(m_ullQpcFrequency));
+        sEvent.fCaptureBlockingMs =
+            static_cast<float>((ullCallbackQpcPosition - sEvent.ullCaptureQpcPosition) * 1000.0 / static_cast<double>(m_ullQpcFrequency));
     }
 
     if (m_ullLastAcceptedSample != 0 && sEvent.ullSampleIndex - m_ullLastAcceptedSample < m_ulCooldownSamples)
@@ -531,22 +529,22 @@ VOID CTrebleStrobeAudioProcessor::RenderCurrentState() noexcept
 
     const Event_t &sEvent = sCurrentState.sLastEvent;
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;8H%-10llu  %ls%ls\x1b[0m",
-                                     sEvent.ullSampleIndex, GetEventReasonColor(sEvent.eReason), GetEventReasonText(sEvent.eReason));
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;8H%-10llu  %ls%ls\x1b[0m", sEvent.ullSampleIndex,
+                                     GetEventReasonColor(sEvent.eReason), GetEventReasonText(sEvent.eReason));
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;8H%4.2f\x1b[2;22H%4.2f\x1b[2;36H%4.2f",
-                                     sEvent.fHiHatConfidence, sEvent.fCymbalConfidence, sEvent.fFlashConfidence);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;8H%4.2f\x1b[3;22H%4.2f\x1b[3;36H%4.2f",
-                                     sEvent.fVocalEvidence, sEvent.fSnareEvidence, sEvent.fGuitarEvidence);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;8H%4.2f\x1b[2;22H%4.2f\x1b[2;36H%4.2f", sEvent.fHiHatConfidence,
+                                     sEvent.fCymbalConfidence, sEvent.fFlashConfidence);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;8H%4.2f\x1b[3;22H%4.2f\x1b[3;36H%4.2f", sEvent.fVocalEvidence,
+                                     sEvent.fSnareEvidence, sEvent.fGuitarEvidence);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;8H%4.2f\x1b[4;22H%4.2f",
-                                     sEvent.fHighFlatness, sEvent.fHighToMidRatio);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;8H%4.2f\x1b[4;22H%4.2f", sEvent.fHighFlatness,
+                                     sEvent.fHighToMidRatio);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;7H%8.5f\x1b[5;25H%8.5f",
-                                     sCurrentState.fLastAdaptiveThreshold, sCurrentState.fLastCandidateSignal);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;7H%8.5f\x1b[5;25H%8.5f", sCurrentState.fLastAdaptiveThreshold,
+                                     sCurrentState.fLastCandidateSignal);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;10H%5.2fms\x1b[6;25H%5.2fms",
-                                     sEvent.fCaptureBlockingMs, sEvent.fLookAheadMs);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;10H%5.2fms\x1b[6;25H%5.2fms", sEvent.fCaptureBlockingMs,
+                                     sEvent.fLookAheadMs);
 
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;7H%5.2fms", sEvent.fComputationMs);
 }
@@ -585,8 +583,8 @@ static float RangeEnergy(_In_ const std::vector<float> &vecMagnitudes, _In_ UINT
 }
 
 static float RangeFlux(_In_ const std::vector<float> &vecMagnitudes, _In_ const std::vector<float> &vecPreviousMagnitudes,
-                       _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate,
-                       _In_ float fStartHz, _In_ float fEndHz) noexcept
+                       _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate, _In_ float fStartHz,
+                       _In_ float fEndHz) noexcept
 {
     double lfPositiveDifference = 0.0;
     double lfMagnitude = 0.0;
@@ -613,17 +611,17 @@ static LPCWSTR GetEventReasonText(_In_ CTrebleStrobeAudioProcessor::EventReason_
 {
     switch (eReason)
     {
-        case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
-            return L"Reject  ";
+    case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
+        return L"Reject  ";
 
-        case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
-            return L"Cooldown";
+    case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
+        return L"Cooldown";
 
-        case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
-            return L"Flash   ";
+    case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
+        return L"Flash   ";
 
-        default:
-            return L"Waiting ";
+    default:
+        return L"Waiting ";
     }
 }
 
@@ -631,16 +629,16 @@ static LPCWSTR GetEventReasonColor(_In_ CTrebleStrobeAudioProcessor::EventReason
 {
     switch (eReason)
     {
-        case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
-            return L"\x1b[91m";
+    case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
+        return L"\x1b[91m";
 
-        case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
-            return L"\x1b[93m";
+    case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
+        return L"\x1b[93m";
 
-        case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
-            return L"\x1b[96m";
+    case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
+        return L"\x1b[96m";
 
-        default:
-            return L"\x1b[90m";
+    default:
+        return L"\x1b[90m";
     }
 }

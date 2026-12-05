@@ -1,14 +1,16 @@
 <script lang="ts">
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import SaveIcon from '@lucide/svelte/icons/save';
+import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 import ConfirmationDialog from '../components/ConfirmationDialog.svelte';
-import type { AudioLightClient, InputConfig, LightingConfig } from '../lib/audiolight/client';
-import { GPIO_MIN, getInputConfigurationValidationErrors } from '../lib/device-config';
-import type { DeviceInfo } from '../lib/session';
-import { errorMessage, type Notice, preventSubmit } from '../lib/ui';
+import type { AudioLightClient, InputConfig, LightingConfig } from '../core/audiolight/client';
+import { GPIO_MIN, getInputConfigurationValidationErrors } from '../core/device-config';
+import type { DeviceInfo } from '../core/session';
+import { errorMessage, type Notice, preventSubmit } from '../core/ui';
 
 const INPUT_FIELDS: readonly [keyof InputConfig, string][] = [
-	['resetGpio', 'Reset button'],
-	['irGpio', 'IR receiver']
+	['resetGpio', 'Reset button GPIO'],
+	['irGpio', 'IR Receiver GPIO']
 ];
 const DEFAULT_INPUT_CONFIGURATION: InputConfig = {};
 
@@ -132,7 +134,9 @@ $effect(() => {
 
 <form class="card bg-surface-100-900 p-4 w-full max-w-3xl mx-auto space-y-4" onsubmit={preventSubmit}>
 	<header class="flex items-start justify-between gap-3">
-		<h1 class="text-base font-semibold text-primary-600-400">Input configuration</h1>
+		<h1 class="flex items-center gap-3 text-base font-semibold text-primary-600-400">
+			<SlidersHorizontalIcon class="shrink-0 text-primary-500" />Input configuration
+		</h1>
 		<button
 			class="btn btn-icon shrink-0 !border-0 !bg-transparent text-warning-500 hover:!bg-transparent hover:text-warning-400"
 			type="button"
@@ -145,53 +149,50 @@ $effect(() => {
 		</button>
 	</header>
 	<hr class="border-primary-600-400">
-	<fieldset class="fieldset space-y-4">
-		<legend class="legend">GPIO assignments</legend>
+	<div class="grid gap-4 sm:grid-cols-2">
 		{#each INPUT_FIELDS as field (field[0])}
-			<div class="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
-				<div class="space-y-2">
-					<label class="flex items-center gap-2">
-						<input
-							class="checkbox"
-							type="checkbox"
-							checked={draft[field[0]] !== undefined}
-							disabled={busy}
-							onchange={(event) => setConnected(field[0], event.currentTarget.checked)}
-						>
-						{field[1]}
-						connected
-					</label>
-					<small class="block text-surface-600-400">Leave unchecked when this input is not wired.</small>
-				</div>
-				<label class="label">
-					<span class="label-text">GPIO</span>
+			<div class="label">
+				<label class="label-text flex items-center gap-2" id={`${field[0]}-label`}>
 					<input
-						class="input"
-						type="number"
-						min={GPIO_MIN}
-						max={gpio.count - 1}
-						value={draft[field[0]] ?? ''}
-						disabled={busy || draft[field[0]] === undefined}
-						aria-invalid={!!errors[field[0]]}
-						aria-describedby={`${field[0]}-error`}
-						oninput={(event) => updateGpio(field[0], Number(event.currentTarget.value))}
+						class="checkbox size-3"
+						type="checkbox"
+						checked={draft[field[0]] !== undefined}
+						disabled={busy}
+						onchange={(event) => setConnected(field[0], event.currentTarget.checked)}
 					>
+					{field[1]}
 				</label>
+				<input
+					class="input"
+					type="number"
+					min={GPIO_MIN}
+					max={gpio.count - 1}
+					value={draft[field[0]] ?? ''}
+					disabled={busy || draft[field[0]] === undefined}
+					aria-labelledby={`${field[0]}-label`}
+					aria-invalid={!!errors[field[0]]}
+					aria-describedby={`${field[0]}-error`}
+					oninput={(event) => updateGpio(field[0], Number(event.currentTarget.value))}
+				>
+				{#if errors[field[0]]}
+					<small id={`${field[0]}-error`} class="block text-error-600-400">{errors[field[0]]}</small>
+				{/if}
 			</div>
-			{#if errors[field[0]]}
-				<small id={`${field[0]}-error`} class="block text-error-600-400">{errors[field[0]]}</small>
-			{/if}
 		{/each}
-	</fieldset>
+	</div>
 	<footer class="form-actions">
 		<small class="mr-auto self-end">Firmware validates board-specific and reserved GPIO pins.</small>
-		<button class="btn preset-filled-primary-500" type="button" disabled={busy || !isDirty} onclick={() => void save()}>Save</button>
+		<button class="btn preset-filled-primary-500" type="button" disabled={busy || !isDirty} onclick={() => void save()}>
+			<SaveIcon />
+			Save
+		</button>
 	</footer>
 </form>
 
 {#if discardConfirmation === 'leave'}
 	<ConfirmationDialog
 		title="Discard input configuration changes"
+		icon="discard"
 		summary="Your changes have not been saved. Discard them and leave this page?"
 		oncancel={keepChanges}
 		onconfirm={discardChanges}
@@ -199,6 +200,7 @@ $effect(() => {
 {:else if discardConfirmation === 'reload'}
 	<ConfirmationDialog
 		title="Discard input configuration changes"
+		icon="discard"
 		summary="Your changes have not been saved. Discard them and reload the configuration?"
 		oncancel={keepChanges}
 		onconfirm={discardChanges}

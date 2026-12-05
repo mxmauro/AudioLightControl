@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="AudioSourceTests.cpp" />
+    <ClCompile Include="..\src\Streamer\Audio\AudioCapture.cpp" />
+    <ClCompile Include="..\src\Streamer\Audio\AudioSourcePanel.cpp" />
+    <ClCompile Include="..\src\Common\TUI\TUiFrameWindow.cpp" />
+    <ClCompile Include="..\src\Common\TUI\TUiWindow.cpp" />
+    <ClCompile Include="..\src\Common\TUI\TUiWindowManager.cpp" />
+    <ClCompile Include="..\src\Common\Utils\FNV.cpp" />
+  </ItemGroup>
+</Project>

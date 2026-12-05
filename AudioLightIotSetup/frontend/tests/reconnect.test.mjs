@@ -8,7 +8,7 @@ const server = await createServer({
 	optimizeDeps: { noDiscovery: true, include: [] },
 	appType: 'custom'
 });
-const { monitorConnection, retryCompatibility, waitForReconnect } = await server.ssrLoadModule('/src/lib/reconnect.ts');
+const { monitorConnection, retryCompatibility, waitForReconnect } = await server.ssrLoadModule('/src/core/reconnect.ts');
 after(() => server.close());
 
 test('retries only after five countdown ticks and stops on compatibility', async () => {

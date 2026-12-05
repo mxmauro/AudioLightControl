@@ -16,9 +16,10 @@ const server = await createServer({
 	],
 	appType: 'custom'
 });
-const { checkDeviceCompatibility, getDeviceInfo, probeDeviceAvailability } = await server.ssrLoadModule('/src/lib/session.ts');
+const { checkDeviceCompatibility, getDeviceInfo, probeDeviceAvailability } = await server.ssrLoadModule('/src/core/session.ts');
 const { getInputConfigurationValidationErrors, getLightingConfigurationValidationErrors } =
-	await server.ssrLoadModule('/src/lib/device-config.ts');
+	await server.ssrLoadModule('/src/core/device-config.ts');
+const { decodeLightingConfig, encodeLightingConfig } = await server.ssrLoadModule('/src/core/audiolight/config.ts');
 const originalFetch = globalThis.fetch;
 after(async () => {
 	globalThis.fetch = originalFetch;
@@ -97,4 +98,18 @@ test('GPIO rules apply to input and every lighting output field', () => {
 	}
 	const duplicate = getInputConfigurationValidationErrors({ resetGpio: 2, irGpio: 2 }, [], gpio);
 	assert.match(duplicate.resetGpio, /already assigned/);
+});
+
+test('WS281x mirror GPIO is optional and round-trips through the wire format', () => {
+	const gpio = { count: 49, reserved: [21] };
+	for (const mirrorGpio of [undefined, 0, 2]) {
+		const output = { type: 'ws281x', dataGpio: 1, mirrorGpio, ledCount: 300 };
+		const bytes = new Uint8Array(encodeLightingConfig([output]));
+		assert.deepEqual([...bytes], [1, 1, 3, 1, mirrorGpio ?? 0xff, 1, 44]);
+		assert.deepEqual(decodeLightingConfig(bytes), [output]);
+		assert.deepEqual(getLightingConfigurationValidationErrors([{ ...output, output: 'ws281x' }], {}, gpio), {});
+	}
+	assert.throws(() => decodeLightingConfig(Uint8Array.from([1, 1, 3, 1, 0x80, 0, 1])));
+	assert.throws(() => decodeLightingConfig(Uint8Array.from([1, 1, 3, 1, 0xff, 0])));
+	assert.throws(() => encodeLightingConfig([{ type: 'ws281x', dataGpio: 1, mirrorGpio: 1, ledCount: 1 }]));
 });

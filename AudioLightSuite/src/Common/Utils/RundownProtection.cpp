@@ -1,7 +1,7 @@
 #include "RundownProtection.h"
 #include <crtdbg.h>
 
-#define RP_COUNTER_MASK      0x7FFFFFFFL
+#define RP_COUNTER_MASK 0x7FFFFFFFL
 #define RP_TEARING_DOWN_MASK 0x80000000L
 
 // -----------------------------------------------------------------------------
@@ -25,8 +25,7 @@ BOOL RundownProt_Acquire(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
             return FALSE;
         }
         newVal = _InterlockedCompareExchange(lpnValue, initVal + 1, initVal);
-    }
-    while (newVal != initVal);
+    } while (newVal != initVal);
     return TRUE;
 }
 
@@ -41,17 +40,16 @@ VOID RundownProt_Release(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
         _ASSERT((initVal & RP_COUNTER_MASK) != 0);
         newVal = (initVal & RP_TEARING_DOWN_MASK) | ((initVal & RP_COUNTER_MASK) - 1);
         newVal = _InterlockedCompareExchange(lpnValue, newVal, initVal);
-    }
-    while (newVal != initVal);
+    } while (newVal != initVal);
     return;
 }
 
 VOID RundownProt_WaitForRelease(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
 {
-    //Mark rundown protection as shutting down
+    // Mark rundown protection as shutting down
     _InterlockedOr(lpnValue, RP_TEARING_DOWN_MASK);
 
-    //Wait until no locks active
+    // Wait until no locks active
     while (_InterlockedOr(lpnValue, 0) != RP_TEARING_DOWN_MASK)
     {
         ::Sleep(10);

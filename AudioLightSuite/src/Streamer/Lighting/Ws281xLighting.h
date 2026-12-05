@@ -2,8 +2,9 @@
 
 #include "..\Devices\AudioLightNodeDevice.h"
 #include "BaseLighting.h"
-#include "..\AppConfig.h"
+#include "..\Config\AppConfig.h"
 #include "..\Effects\LightingEffects.h"
+#include <memory>
 #include <vector>
 
 // -----------------------------------------------------------------------------
@@ -20,7 +21,6 @@ public:
     CWs281xLighting &operator=(_Inout_ CWs281xLighting &&) = delete;
 
     HRESULT SetupEffects(_In_ const CConfig::EffectSelection &sEffects) noexcept;
-    HRESULT SetupStripLength(_In_ USHORT nStripLength) noexcept;
     HRESULT SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, _In_ BYTE byLightingSlot) noexcept;
 
     LPCSTR GetType() const noexcept final
@@ -48,8 +48,7 @@ public:
     }
 
     HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
-                                               _Out_writes_z_(nReasonLen) LPWSTR szReasonW,
-                                               _In_ SIZE_T nReasonLen) noexcept final;
+                                              _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept final;
     VOID OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESULT hRes) noexcept final;
 
 private:
@@ -62,6 +61,7 @@ private:
     } OutputMode;
 
 private:
+    HRESULT InitializeStripState(_In_ USHORT nStripLength) noexcept;
     BOOL GetColor(_Out_ CBaseAudioProcessor::RGB &sColor) noexcept;
     VOID SendUniformColor(_In_ const CBaseAudioProcessor::RGB &sColor) noexcept;
     VOID RenderStripPreview() noexcept;
@@ -70,16 +70,22 @@ private:
     CAudioLightNodeDevice *m_lpNodeDevice{ nullptr };
     BYTE m_byLightingSlot{ 0 };
     CNodeLightingSubscription m_cNodeSubscription;
-    USHORT m_nStripLength{ 0 };
     OutputMode m_eOutputMode{ OutputMode::None };
     CBaseAudioProcessor *m_lpAudioProcessor{ nullptr };
-    CLightingEffectDirector m_cEffectDirector;
-    std::vector<CBaseAudioProcessor::RGB> m_vecStripColors;
-    std::vector<CBaseAudioProcessor::RGB> m_vecPreviewColors;
-    std::vector<BYTE> m_vecRgbBytes;
+    typedef struct StripState_s {
+        CMutex cMutex;
+        CLightingEffectDirector cEffectDirector;
+        std::vector<CBaseAudioProcessor::RGB> vecStripColors;
+        std::vector<CBaseAudioProcessor::RGB> vecPreviewColors;
+        std::vector<BYTE> vecRgbBytes;
+    } StripState;
+    CConfig::EffectSelection m_sEffects;
+    CMutex m_cStripStateMutex;
+    std::shared_ptr<StripState> m_spStripState;
 
     CMutex m_cManualColorMutex;
-    struct {
+    struct
+    {
         BOOL bFixedIsActive{ FALSE };
         BYTE uRed{ 0 };
         BYTE uGreen{ 0 };

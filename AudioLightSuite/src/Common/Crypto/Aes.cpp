@@ -34,7 +34,7 @@ CAes::~CAes() noexcept
     Reset();
 }
 
-CAes& CAes::operator=(_In_ const CAes &other)
+CAes &CAes::operator=(_In_ const CAes &other)
 {
     Reset();
     if (other.m_hKey)
@@ -51,7 +51,7 @@ CAes& CAes::operator=(_In_ const CAes &other)
     return *this;
 }
 
-CAes& CAes::operator=(_Inout_ CAes &&other) noexcept
+CAes &CAes::operator=(_Inout_ CAes &&other) noexcept
 {
     if (this != &other)
     {
@@ -93,9 +93,8 @@ HRESULT CAes::SetKey(_In_reads_bytes_(nKeyLen) LPCVOID lpKey, _In_ SIZE_T nKeyLe
 }
 
 HRESULT CAes::Encrypt(_In_reads_bytes_opt_(nPlainTextLen) LPCVOID lpPlainText, _In_ SIZE_T nPlainTextLen,
-                      _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen,
-                      _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
-                      _Out_writes_bytes_(nPlainTextLen + GCM_TAG_LEN) LPBYTE lpCipherTextAndTag) noexcept
+                      _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen, _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad,
+                      _In_ SIZE_T nAadLen, _Out_writes_bytes_(nPlainTextLen + GCM_TAG_LEN) LPBYTE lpCipherTextAndTag) noexcept
 {
     BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO sAuthInfo;
     ULONG cbOutSize;
@@ -150,9 +149,8 @@ HRESULT CAes::Encrypt(_In_reads_bytes_opt_(nPlainTextLen) LPCVOID lpPlainText, _
 }
 
 HRESULT CAes::Decrypt(_In_reads_bytes_(nCipherTextLen) LPCVOID lpCipherText,
-                      _In_ _In_range_(GCM_TAG_LEN, SIZE_MAX - 1) SIZE_T nCipherTextLen,
-                      _In_reads_bytes_(nIVLen) LPCVOID lpIV, _In_ SIZE_T nIVLen,
-                      _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
+                      _In_ _In_range_(GCM_TAG_LEN, SIZE_MAX - 1) SIZE_T nCipherTextLen, _In_reads_bytes_(nIVLen) LPCVOID lpIV,
+                      _In_ SIZE_T nIVLen, _In_reads_bytes_opt_(nAadLen) LPCVOID lpAad, _In_ SIZE_T nAadLen,
                       _Out_writes_bytes_(nCipherTextLen - GCM_TAG_LEN) LPBYTE lpPlainText) noexcept
 {
     BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO sAuthInfo;

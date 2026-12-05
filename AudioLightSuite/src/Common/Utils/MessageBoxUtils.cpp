@@ -25,18 +25,14 @@ int ErrorMessageBoxW(_In_opt_ HWND hWnd, _In_opt_z_ LPCWSTR szMessageW, _In_opt_
 
     if (hRes == E_OUTOFMEMORY || hRes == HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY))
     {
-error_no_mem:
+    error_no_mem:
         res = ::MessageBoxW(hWnd, L"Error: Not enough memory.", szCaptionW, MB_ICONERROR | MB_OK);
         goto done;
     }
 
-    cchSystemMessage = ::FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER |
-                                        FORMAT_MESSAGE_FROM_SYSTEM |
-                                        FORMAT_MESSAGE_IGNORE_INSERTS,
-                                        nullptr, static_cast<DWORD>(hRes),
-                                        MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
-                                        reinterpret_cast<LPWSTR>(&szSystemMessageW), 0,
-                                        nullptr);
+    cchSystemMessage = ::FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                        nullptr, static_cast<DWORD>(hRes), MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                                        reinterpret_cast<LPWSTR>(&szSystemMessageW), 0, nullptr);
     if (cchSystemMessage != 0 && szSystemMessageW)
     {
         nSystemMessageLen = TrimRightSpaces(szSystemMessageW, static_cast<SIZE_T>(cchSystemMessage));
@@ -73,8 +69,7 @@ error_no_mem:
         goto error_no_mem;
     }
 
-    if (swprintf_s(szFormattedMessageW, nFormattedMessageLen + 1, L"Error 0x%08X: %s",
-                   static_cast<unsigned>(hRes), szMessageW) < 0)
+    if (swprintf_s(szFormattedMessageW, nFormattedMessageLen + 1, L"Error 0x%08X: %s", static_cast<unsigned>(hRes), szMessageW) < 0)
     {
         goto error_no_mem;
     }

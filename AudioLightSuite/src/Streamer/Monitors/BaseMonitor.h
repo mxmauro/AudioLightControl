@@ -16,6 +16,7 @@ protected:
     CBaseMonitor() noexcept = default;
     CBaseMonitor(_In_ const CBaseMonitor &) = delete;
     CBaseMonitor(_Inout_ CBaseMonitor &&) = delete;
+
 public:
     ~CBaseMonitor() noexcept = default;
 

@@ -65,7 +65,7 @@ HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) n
     return S_OK;
 }
 
-const CmdLimeParameters& GetCmdLimeParameters() noexcept
+const CmdLimeParameters &GetCmdLimeParameters() noexcept
 {
     return sCmdLineParams;
 }

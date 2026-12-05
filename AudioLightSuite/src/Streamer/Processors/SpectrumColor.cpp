@@ -149,11 +149,11 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
 
     // Treble -> white sparks (fast, glittery)
     // Smooth treble a bit, then use "excess" as an onset measure
-    m_fLightsHiHatsSparkleAirSmooth = m_fLightsHiHatsSparkleAirSmooth +
-        (fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth) * 0.12f;
+    m_fLightsHiHatsSparkleAirSmooth =
+        m_fLightsHiHatsSparkleAirSmooth + (fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth) * 0.12f;
 
-    float fOnset = (fHiHatsSparkleAirPowerRMS > m_fLightsHiHatsSparkleAirSmooth) ?
-        fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth : 0.0f;
+    float fOnset =
+        (fHiHatsSparkleAirPowerRMS > m_fLightsHiHatsSparkleAirSmooth) ? fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth : 0.0f;
 
     // Gate + gain
     float fSparkIn = 0.0f;
@@ -216,6 +216,7 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
         m_sCurrentState.fBaseBlue = fBaseB;
         m_sCurrentState.fValue = fValue;
         m_sCurrentState.fWhite = fWhite;
+        m_sCurrentState.fMaster = m_sConfig.fMaster;
         m_sCurrentState.fHiHatsSparkleAirPowerRMS = fHiHatsSparkleAirPowerRMS;
         m_sCurrentState.fSparkSmooth = m_fLightsHiHatsSparkleAirSmooth;
         m_sCurrentState.fOnset = fOnset;
@@ -266,31 +267,31 @@ VOID CSpectrumColorAudioProcessor::RenderCurrentState() noexcept
         sCurrentState = m_sCurrentState;
     }
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;11H%6.4f\x1b[2;30H%6.4f",
-                                     sCurrentState.fSubKickThumpRMS, sCurrentState.fKickBassRMS);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;11H%6.4f\x1b[3;30H%6.4f",
-                                     sCurrentState.fMidBodyRMS, sCurrentState.fHiHatsSparkleAirRMS);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;11H%6.4f\x1b[2;30H%6.4f", sCurrentState.fSubKickThumpRMS,
+                                     sCurrentState.fKickBassRMS);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;11H%6.4f\x1b[3;30H%6.4f", sCurrentState.fMidBodyRMS,
+                                     sCurrentState.fHiHatsSparkleAirRMS);
 
     m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;8H%5.3f\x1b[5;26H%ls", sCurrentState.fPowerRMS,
                                      (sCurrentState.bUsingMidBodyAsPower != FALSE) ? L"YES" : L"NO ");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;13H%5.3f\x1b[6;27H%5.3f",
-                                     sCurrentState.fSubKickThumpValidityTimer, sCurrentState.fSubKickThumpDecayTimer);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;13H%5.3f\x1b[7;27H%5.3f",
-                                     sCurrentState.fKickBassValidityTimer, sCurrentState.fKickBassDecayTimer);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;13H%5.3f\x1b[6;27H%5.3f", sCurrentState.fSubKickThumpValidityTimer,
+                                     sCurrentState.fSubKickThumpDecayTimer);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;13H%5.3f\x1b[7;27H%5.3f", sCurrentState.fKickBassValidityTimer,
+                                     sCurrentState.fKickBassDecayTimer);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[9;11H%5.2f\x1b[9;17H%5.2f\x1b[9;23H%5.2f",
-                                     sCurrentState.fBaseRed, sCurrentState.fBaseGreen, sCurrentState.fBaseBlue);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[10;8H%5.3f\x1b[10;23H%5.3f",
-                                     sCurrentState.fHuePhase, sCurrentState.fHueSpeed);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[11;8H%5.3f\x1b[11;23H%5.3f",
-                                     sCurrentState.fValue, sCurrentState.fWhite);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[9;11H%5.2f\x1b[9;17H%5.2f\x1b[9;23H%5.2f", sCurrentState.fBaseRed,
+                                     sCurrentState.fBaseGreen, sCurrentState.fBaseBlue);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[10;8H%5.3f\x1b[10;23H%5.3f", sCurrentState.fHuePhase,
+                                     sCurrentState.fHueSpeed);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[11;8H%5.3f\x1b[11;23H%5.3f", sCurrentState.fValue,
+                                     sCurrentState.fWhite);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[13;9H%5.3f\x1b[13;25H%5.3f",
-                                     sCurrentState.fHiHatsSparkleAirPowerRMS, sCurrentState.fSparkSmooth);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[14;9H%5.3f\x1b[14;25H%5.3f",
-                                     sCurrentState.fOnset, sCurrentState.fSparkIn);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[15;9H%5.3f\x1b[15;25H%5.3f",
-                                     sCurrentState.fSpark, sCurrentState.fTwinkle);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[13;9H%5.3f\x1b[13;25H%5.3f", sCurrentState.fHiHatsSparkleAirPowerRMS,
+                                     sCurrentState.fSparkSmooth);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[14;9H%5.3f\x1b[14;25H%5.3f", sCurrentState.fOnset,
+                                     sCurrentState.fSparkIn);
+    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[15;9H%5.3f\x1b[15;25H%5.3f", sCurrentState.fSpark,
+                                     sCurrentState.fTwinkle);
 }
 
 // Rotating palette: red->yellow->green->cyan->blue->magenta->red
@@ -313,25 +314,55 @@ void CSpectrumColorAudioProcessor::PaletteColor(_In_ float t, _Out_ float &r, _O
 
     switch (i)
     {
-        default:
-        case 0:
-            r0 = 1.0f; g0 = 0.0f; b0 = 0.0f; r1 = 1.0f; g1 = 1.0f; b1 = 0.0f;
-            break;
-        case 1:
-            r0 = 1.0f; g0 = 1.0f; b0 = 0.0f; r1 = 0.0f; g1 = 1.0f; b1 = 0.0f;
-            break;
-        case 2:
-            r0 = 0.0f; g0 = 1.0f; b0 = 0.0f; r1 = 0.0f; g1 = 1.0f; b1 = 1.0f;
-            break;
-        case 3:
-            r0 = 0.0f; g0 = 1.0f; b0 = 1.0f; r1 = 0.0f; g1 = 0.0f; b1 = 1.0f;
-            break;
-        case 4:
-            r0 = 0.0f; g0 = 0.0f; b0 = 1.0f; r1 = 1.0f; g1 = 0.0f; b1 = 1.0f;
-            break;
-        case 5:
-            r0 = 1.0f; g0 = 0.0f; b0 = 1.0f; r1 = 1.0f; g1 = 0.0f; b1 = 0.0f;
-            break;
+    default:
+    case 0:
+        r0 = 1.0f;
+        g0 = 0.0f;
+        b0 = 0.0f;
+        r1 = 1.0f;
+        g1 = 1.0f;
+        b1 = 0.0f;
+        break;
+    case 1:
+        r0 = 1.0f;
+        g0 = 1.0f;
+        b0 = 0.0f;
+        r1 = 0.0f;
+        g1 = 1.0f;
+        b1 = 0.0f;
+        break;
+    case 2:
+        r0 = 0.0f;
+        g0 = 1.0f;
+        b0 = 0.0f;
+        r1 = 0.0f;
+        g1 = 1.0f;
+        b1 = 1.0f;
+        break;
+    case 3:
+        r0 = 0.0f;
+        g0 = 1.0f;
+        b0 = 1.0f;
+        r1 = 0.0f;
+        g1 = 0.0f;
+        b1 = 1.0f;
+        break;
+    case 4:
+        r0 = 0.0f;
+        g0 = 0.0f;
+        b0 = 1.0f;
+        r1 = 1.0f;
+        g1 = 0.0f;
+        b1 = 1.0f;
+        break;
+    case 5:
+        r0 = 1.0f;
+        g0 = 0.0f;
+        b0 = 1.0f;
+        r1 = 1.0f;
+        g1 = 0.0f;
+        b1 = 0.0f;
+        break;
     }
 
     r = MathHelpers::Clamp(MathHelpers::Lerp(r0, r1, f));

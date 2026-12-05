@@ -1,11 +1,9 @@
 #include "TUiFrameWindow.h"
-#include "..\Utils\PersistantSettings.h"
+#include "Utils\Exception2HR.h"
 
 // -----------------------------------------------------------------------------
 
-CTUiFrameWindow::CTUiFrameWindow(_In_ CTUiWindow *lpContentWindow) noexcept :m_lpContentWindow(lpContentWindow)
-{
-}
+CTUiFrameWindow::CTUiFrameWindow(_In_ CTUiWindow *lpContentWindow) noexcept : m_lpContentWindow(lpContentWindow) {}
 
 INT CTUiFrameWindow::GetDefaultWidth() const noexcept
 {
@@ -48,11 +46,13 @@ VOID CTUiFrameWindow::OnPreDetachEvent() noexcept
 
 HRESULT CTUiFrameWindow::SetCaption(_In_opt_z_ LPCWSTR szCaptionW) noexcept
 {
-    try
+    HRESULT hRes;
+
+    hRes = TranslateToHresult([&]()
     {
         m_strCaptionW = (szCaptionW) ? szCaptionW : L"";
-    }
-    catch (...)
+    });
+    if (FAILED(hRes))
     {
         return E_OUTOFMEMORY;
     }
@@ -92,155 +92,6 @@ HRESULT CTUiFrameWindow::ValidateAttachSize(_In_ INT iWidth, _In_ INT iHeight) c
     return S_OK;
 }
 
-VOID CTUiFrameWindow::OnMouseEvent(_In_ CTUiWindowManager::MouseEvent_t &sEvent) noexcept
-{
-    HRESULT hRes;
-
-    switch (sEvent.nType)
-    {
-        case CTUiWindowManager::MouseEventType_t::LeftButtonDown:
-            if (!IsTopLevelBorderHit(sEvent.iCol, sEvent.iRow))
-            {
-                return;
-            }
-
-            hRes = m_lpWindowManager->GetWindowRegionLocation(this, &m_sDragState.iOriginX, &m_sDragState.iOriginY, nullptr, nullptr);
-            if (FAILED(hRes))
-            {
-                return;
-            }
-
-            m_sDragState.bActive = TRUE;
-            m_sDragState.iCurrentX = m_sDragState.iOriginX;
-            m_sDragState.iCurrentY = m_sDragState.iOriginY;
-            m_sDragState.iMouseDownCol = sEvent.iCol;
-            m_sDragState.iMouseDownRow = sEvent.iRow;
-
-            m_lpWindowManager->BringWindowToFront(this);
-            if (FAILED(m_lpWindowManager->SetMouseCapture(m_regionH)))
-            {
-                ResetDragState();
-            }
-            return;
-
-        case CTUiWindowManager::MouseEventType_t::Move:
-            if (m_sDragState.bActive == FALSE)
-            {
-                return;
-            }
-
-            m_sDragState.iCurrentX = m_sDragState.iOriginX + (sEvent.iCol - m_sDragState.iMouseDownCol);
-            m_sDragState.iCurrentY = m_sDragState.iOriginY + (sEvent.iRow - m_sDragState.iMouseDownRow);
-            if (FAILED(m_lpWindowManager->RelocateWindow(this, m_sDragState.iCurrentX, m_sDragState.iCurrentY)))
-            {
-                CancelDrag();
-            }
-            return;
-
-        case CTUiWindowManager::MouseEventType_t::LeftButtonUp:
-            if (m_sDragState.bActive == FALSE)
-            {
-                return;
-            }
-
-            m_lpWindowManager->ReleaseMouseCapture();
-
-            {
-                INT iTotalCols, iTotalRows;
-                INT iMinX, iMaxX;
-                INT iMinY, iMaxY;
-                INT iFinalX, iFinalY;
-                const INT iCurrentX = m_sDragState.iCurrentX;
-                const INT iCurrentY = m_sDragState.iCurrentY;
-                const INT iWidth = GetWidth();
-                const INT iHeight = GetHeight();
-
-                m_lpTerminalControl->GetTerminalSize(&iTotalCols, &iTotalRows);
-
-                iMinX = (iWidth > iTotalCols) ? (iTotalCols - iWidth) : 0;
-                iMaxX = (iWidth > iTotalCols) ? 0 : (iTotalCols - iWidth);
-                iMinY = (iHeight > iTotalRows) ? (iTotalRows - iHeight) : 0;
-                iMaxY = (iHeight > iTotalRows) ? 0 : (iTotalRows - iHeight);
-
-                iFinalX = iCurrentX;
-                iFinalY = iCurrentY;
-                if (iFinalX < iMinX)
-                {
-                    iFinalX = iMinX;
-                }
-                else if (iFinalX > iMaxX)
-                {
-                    iFinalX = iMaxX;
-                }
-                if (iFinalY < iMinY)
-                {
-                    iFinalY = iMinY;
-                }
-                else if (iFinalY > iMaxY)
-                {
-                    iFinalY = iMaxY;
-                }
-
-                if (iFinalX != iCurrentX || iFinalY != iCurrentY)
-                {
-                    m_lpWindowManager->RelocateWindow(this, iFinalX, iFinalY);
-                }
-
-                {
-                    CPersistantSettings *lpPersistantSettings = dynamic_cast<CPersistantSettings *>(m_lpContentWindow);
-
-                    if (lpPersistantSettings)
-                    {
-                        lpPersistantSettings->SaveWindowPosition(iFinalX, iFinalY);
-                    }
-                }
-            }
-
-            ResetDragState();
-            return;
-    }
-}
-
-VOID CTUiFrameWindow::OnReleaseCaptureEvent() noexcept
-{
-    CancelDrag();
-}
-
-BOOL CTUiFrameWindow::IsTopLevelBorderHit(_In_ INT iCol, _In_ INT iRow) const noexcept
-{
-    INT iLocalCol, iLocalRow;
-
-    if (ParentWindow())
-    {
-        return FALSE;
-    }
-
-    if (!HitTest(iCol, iRow, &iLocalCol, &iLocalRow))
-    {
-        return FALSE;
-    }
-
-    if (iLocalCol > 0 && iLocalCol < (GetWidth() - 1) && iLocalRow > 0 && iLocalRow < (GetHeight() - 1))
-    {
-        return FALSE;
-    }
-    return TRUE;
-}
-
-VOID CTUiFrameWindow::CancelDrag() noexcept
-{
-    if (m_sDragState.bActive != FALSE && m_lpWindowManager && IsAttached())
-    {
-        m_lpWindowManager->RelocateWindow(this, m_sDragState.iOriginX, m_sDragState.iOriginY);
-    }
-    ResetDragState();
-}
-
-VOID CTUiFrameWindow::ResetDragState() noexcept
-{
-    m_sDragState = DragState_t{};
-}
-
 VOID CTUiFrameWindow::RenderFrame() noexcept
 {
     size_t nCaptionLen;
@@ -262,8 +113,7 @@ VOID CTUiFrameWindow::RenderFrame() noexcept
     if (nCaptionLen <= static_cast<size_t>(GetWidth() - 2))
     {
         m_lpTerminalControl->PrintRegion(m_regionH, L"\x1b[1;%dH\x1b[97;44m%s\x1b[0m",
-                                         2 + (GetWidth() - 2 - static_cast<INT>(nCaptionLen)) / 2,
-                                         m_strCaptionW.c_str());
+                                         2 + (GetWidth() - 2 - static_cast<INT>(nCaptionLen)) / 2, m_strCaptionW.c_str());
     }
     else
     {
