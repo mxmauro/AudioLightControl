@@ -40,9 +40,62 @@ static USHORT ParseDmxFixtureChannel(_In_ const std::string &strChannel);
 [[noreturn]] static VOID ThrowWin32Error(_In_ DWORD dwError, _In_z_ LPCSTR szAction);
 static VOID ShowConfigurationError(_In_ const std::exception &exception) noexcept;
 
+static VOID SetConfigurationError(_Out_opt_ std::string *lpstrError, _In_z_ LPCSTR szError) noexcept
+{
+    if (lpstrError)
+    {
+        try
+        {
+            *lpstrError = szError;
+        }
+        catch (...)
+        {
+        }
+    }
+}
+
 // -----------------------------------------------------------------------------
 
-HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
+HRESULT ParseLightingEffects(_In_ const nlohmann::json &jLighting, _Out_ CConfig::EffectSelection &sEffects,
+                             _Out_ std::string &strReason) noexcept
+{
+    try
+    {
+        CConfig::EffectSelection sCandidate;
+
+        if (!jLighting.is_object() || !jLighting.contains("effects"))
+        {
+            strReason = "A lighting object must contain effects.";
+            return E_INVALIDARG;
+        }
+        ParseEffects(jLighting["effects"], jLighting.contains("rotation") ? &jLighting["rotation"] : nullptr, sCandidate);
+        sEffects = std::move(sCandidate);
+        strReason.clear();
+        return S_OK;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return E_OUTOFMEMORY;
+    }
+    catch (const std::exception &exception)
+    {
+        try
+        {
+            strReason = exception.what();
+        }
+        catch (...)
+        {
+            return E_OUTOFMEMORY;
+        }
+        return E_INVALIDARG;
+    }
+    catch (...)
+    {
+        return E_OUTOFMEMORY;
+    }
+}
+
+HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig, _Out_opt_ std::string *lpstrError)
 {
     CConfig cCandidate;
     std::vector<char> fileData;
@@ -53,6 +106,10 @@ HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
     if (!szFilePathW)
     {
         return E_INVALIDARG;
+    }
+    if (lpstrError)
+    {
+        lpstrError->clear();
     }
 
     try
@@ -81,6 +138,7 @@ HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
             ThrowConfigurationError("The root object must contain a non-empty \"devices\" array.");
         }
 
+        // Build a separate candidate so invalid device settings cannot partially replace the active configuration.
         cCandidate.m_vecDevices.reserve(j["devices"].size());
         for (SIZE_T nDeviceIndex = 0; nDeviceIndex < j["devices"].size(); nDeviceIndex++)
         {
@@ -289,6 +347,7 @@ HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
                         ThrowDeviceConfigurationError(nDeviceIndex, "fingerprint must be 64 hexadecimal characters.");
                     }
                     std::string strFingerprint = jDevice["fingerprint"].get<std::string>();
+
                     if (strFingerprint.size() != 64 || !std::all_of(strFingerprint.begin(), strFingerprint.end(), [](_In_ char ch)
                     {
                         return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
@@ -302,9 +361,9 @@ HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
                 strPrivateKey = jDevice["privateKey"].get<std::string>();
                 if (strUserName.empty() || strUserName.length() > 255 ||
                     std::any_of(strUserName.begin(), strUserName.end(), [](_In_ char ch)
-                    {
-                        return static_cast<unsigned char>(ch) > 127;
-                    }))
+                {
+                    return static_cast<unsigned char>(ch) > 127;
+                }))
                 {
                     ThrowDeviceConfigurationError(nDeviceIndex, "has an invalid username.");
                 }
@@ -327,22 +386,50 @@ HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig)
     catch (const std::system_error &exception)
     {
         hRes = HRESULT_FROM_WIN32(static_cast<DWORD>(exception.code().value()));
-        ShowConfigurationError(exception);
+        if (lpstrError)
+        {
+            SetConfigurationError(lpstrError, exception.what());
+        }
+        else
+        {
+            ShowConfigurationError(exception);
+        }
     }
     catch (const std::bad_alloc &)
     {
         hRes = E_OUTOFMEMORY;
-        ErrorMessageBoxW(nullptr, L"Not enough memory while reading application configuration.", L"Audio Light Streamer", hRes);
+        if (lpstrError)
+        {
+            SetConfigurationError(lpstrError, "Not enough memory while reading the configuration.");
+        }
+        else
+        {
+            ErrorMessageBoxW(nullptr, L"Not enough memory while reading application configuration.", L"Audio Light Streamer", hRes);
+        }
     }
     catch (const std::exception &exception)
     {
         hRes = E_INVALIDARG;
-        ShowConfigurationError(exception);
+        if (lpstrError)
+        {
+            SetConfigurationError(lpstrError, exception.what());
+        }
+        else
+        {
+            ShowConfigurationError(exception);
+        }
     }
     catch (...)
     {
         hRes = E_UNEXPECTED;
-        ErrorMessageBoxW(nullptr, L"Unexpected error while reading application configuration.", L"Audio Light Streamer", hRes);
+        if (lpstrError)
+        {
+            SetConfigurationError(lpstrError, "Unexpected error while reading the configuration.");
+        }
+        else
+        {
+            ErrorMessageBoxW(nullptr, L"Unexpected error while reading application configuration.", L"Audio Light Streamer", hRes);
+        }
     }
 
     if (!decodedPrivateKey.empty())
@@ -496,7 +583,8 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
     if (*szHostNameAndPortW == L'[')
     {
         for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++)
-            ;
+        {
+        }
         if (*sW == 0)
         {
             return FALSE;
@@ -611,8 +699,8 @@ static VOID ParseEffectReference(_In_ const nlohmann::json &jValue, _Out_ CConfi
 
         ThrowConfigurationError(strMessage.c_str());
     }
-    if (FAILED(
-            CLightingEffectDirector::ValidateEffectParameters(sEffect.strId, nlohmann::json::parse(sEffect.strParametersJson), strReason)))
+    if (FAILED(CLightingEffectDirector::ValidateEffectParameters(sEffect.strId, nlohmann::json::parse(sEffect.strParametersJson),
+                                                                 strReason)))
     {
         std::string strMessage = "Invalid parameters for effect \"" + sEffect.strId + "\": " + strReason + ".";
 
@@ -694,24 +782,19 @@ static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann:
         }
         return;
     }
-    if (!(lpRotation->is_object() && lpRotation->contains("enabled") && (*lpRotation)["enabled"].is_boolean()))
+    if (!lpRotation->is_object())
     {
-        ThrowConfigurationError("rotation must be an object containing boolean enabled.");
+        ThrowConfigurationError("rotation must be an object.");
     }
-    sEffects.bRotationEnabled = (*lpRotation)["enabled"].get<bool>() ? TRUE : FALSE;
-    if (sEffects.bRotationEnabled == FALSE)
+    if (sEffects.vecStacks.size() <= 1)
     {
-        if (bNestedPlaylist != FALSE && sEffects.vecStacks.size() > 1)
-        {
-            ThrowConfigurationError("A playlist with multiple stacks requires rotation.enabled true.");
-        }
         return;
     }
     if (!(bNestedPlaylist != FALSE && sEffects.vecStacks.size() > 1 && lpRotation->contains("minDurationMs") &&
           lpRotation->contains("maxDurationMs") && (*lpRotation)["minDurationMs"].is_number_unsigned() &&
           (*lpRotation)["maxDurationMs"].is_number_unsigned()))
     {
-        ThrowConfigurationError("Enabled rotation requires a multi-stack playlist and unsigned minDurationMs and maxDurationMs.");
+        ThrowConfigurationError("A multi-stack playlist requires unsigned minDurationMs and maxDurationMs.");
     }
     if ((*lpRotation)["minDurationMs"].get<UINT64>() == 0 || (*lpRotation)["maxDurationMs"].get<UINT64>() == 0 ||
         (*lpRotation)["minDurationMs"].get<UINT64>() > (*lpRotation)["maxDurationMs"].get<UINT64>() ||
@@ -726,8 +809,9 @@ static VOID ParseEffects(_In_ const nlohmann::json &jValue, _In_ const nlohmann:
 static VOID TrimWhitespace(_Inout_ std::wstring &strValue)
 {
     SIZE_T nBegin = 0;
-    SIZE_T nEnd = strValue.length();
+    SIZE_T nEnd;
 
+    nEnd = strValue.length();
     while (nBegin < nEnd && iswspace(strValue[nBegin]))
     {
         nBegin++;
@@ -777,9 +861,10 @@ static VOID ParseDmxFixtureChannels(_In_ const nlohmann::json &jValue, _Out_ std
 static USHORT ParseDmxFixtureChannel(_In_ const std::string &strChannel)
 {
     SIZE_T nBegin = 0;
-    SIZE_T nEnd = strChannel.length();
+    SIZE_T nEnd;
     std::string strToken;
 
+    nEnd = strChannel.length();
     while (nBegin < nEnd && (strChannel[nBegin] == ' ' || (strChannel[nBegin] >= '\t' && strChannel[nBegin] <= '\r')))
     {
         nBegin++;

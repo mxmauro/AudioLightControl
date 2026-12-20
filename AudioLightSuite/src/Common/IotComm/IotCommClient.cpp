@@ -104,14 +104,14 @@ VOID CIotCommClient::OnMessageReceived(_In_ MessageReceivedCallback_t cMessageRe
 {
     CReaderWriterMutex::CAutoExclusiveLock cLock(m_cCbRwMutex);
 
-    m_cMessageReceivedCallback = cMessageReceivedCallback;
+    m_cMessageReceivedCallback = std::move(cMessageReceivedCallback);
 }
 
 VOID CIotCommClient::OnClose(_In_ CloseCallback_t cCloseCallback) noexcept
 {
     CReaderWriterMutex::CAutoExclusiveLock cLock(m_cCbRwMutex);
 
-    m_cCloseCallback = cCloseCallback;
+    m_cCloseCallback = std::move(cCloseCallback);
 }
 
 HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUserNameA,
@@ -237,28 +237,27 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     // Set super timeout
     if (hAbortEvent || (dwTimeoutMs != 0 && dwTimeoutMs != INFINITE))
     {
-        hRes = cTimedAbortThread.Start(
-            [&](_In_ CThread &) -> void
+        hRes = cTimedAbortThread.Start([&](_In_ CThread &) -> void
+        {
+            if (hAbortEvent)
             {
-                if (hAbortEvent)
-                {
-                    HANDLE hEvents[2];
+                HANDLE hEvents[2];
 
-                    hEvents[0] = cTimedAbortThread.GetExitEvent();
-                    hEvents[1] = hAbortEvent;
-                    if (::WaitForMultipleObjects(2, hEvents, FALSE, dwTimeoutMs ? dwTimeoutMs : INFINITE) != WAIT_OBJECT_0)
-                    {
-                        m_cLocalAbortEvent.Set();
-                    }
-                }
-                else
+                hEvents[0] = cTimedAbortThread.GetExitEvent();
+                hEvents[1] = hAbortEvent;
+                if (::WaitForMultipleObjects(2, hEvents, FALSE, dwTimeoutMs ? dwTimeoutMs : INFINITE) != WAIT_OBJECT_0)
                 {
-                    if (::WaitForSingleObject(cTimedAbortThread.GetExitEvent(), dwTimeoutMs) != WAIT_OBJECT_0)
-                    {
-                        m_cLocalAbortEvent.Set();
-                    }
+                    m_cLocalAbortEvent.Set();
                 }
-            });
+            }
+            else
+            {
+                if (::WaitForSingleObject(cTimedAbortThread.GetExitEvent(), dwTimeoutMs) != WAIT_OBJECT_0)
+                {
+                    m_cLocalAbortEvent.Set();
+                }
+            }
+        });
         if (FAILED(hRes))
         {
             goto done;
@@ -317,6 +316,7 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
                 {
                     std::string strTemp;
                     HRESULT hRes;
+                    UINT64 ullMaxPacketSize;
 
                     j = nlohmann::json::parse(reinterpret_cast<const char *>(cRespBody->data()),
                                               reinterpret_cast<const char *>(cRespBody->data()) + cRespBody->size());
@@ -329,7 +329,7 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
                         throw IOTCOMM_E_UNEXPECTED_SERVER_RESPONSE;
                     }
 
-                    UINT64 ullMaxPacketSize = j["maxPacketSize"].get<UINT64>();
+                    ullMaxPacketSize = j["maxPacketSize"].get<UINT64>();
 
                     if (ullMaxPacketSize < WS_REPLY_HEADER_LEN + CAes::GCM_TAG_LEN || ullMaxPacketSize > MAXDWORD)
                     {
@@ -688,9 +688,11 @@ HRESULT CIotCommClient::Connect(_In_z_ LPCWSTR szHostNameW, _In_z_ LPCSTR szUser
     sHttpClientRequest.szUrlW = strUrl.c_str();
     sHttpClientRequest.lpszHeadersW = lpszWsHeadersW;
     sHttpClientRequest.nHeadersCount = _countof(lpszWsHeadersW);
-    sHttpClientRequest.cWsDataReceivedCallback = [this](_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen,
-                                                       _In_ BOOL bIsText)
-    { this->OnWsMessage(lpData, nDataLen, bIsText); };
+    sHttpClientRequest.cWsDataReceivedCallback =
+        [this](_In_reads_bytes_opt_(nDataLen) const BYTE *lpData, _In_ SIZE_T nDataLen, _In_ BOOL bIsText)
+    {
+        this->OnWsMessage(lpData, nDataLen, bIsText);
+    };
     sHttpClientRequest.cWsClosedCallback = [this](_In_ USHORT nCode, _In_z_ LPCSTR szReasonA)
     {
         this->OnWsClose(nCode, szReasonA);
@@ -1472,7 +1474,9 @@ done:
 CIotCommClient::CCommandResult CIotCommClient::RebootCommand()
 {
     std::vector<BYTE> vecReply;
-    HRESULT hRes = SendCommandAndWaitReply(CMD_REBOOT, nullptr, 0, vecReply);
+    HRESULT hRes;
+
+    hRes = SendCommandAndWaitReply(CMD_REBOOT, nullptr, 0, vecReply);
 
     return FAILED(hRes) ? CCommandResult(hRes) : BuildCommandResultFromStandardReply(vecReply);
 }
@@ -1501,7 +1505,8 @@ CIotCommClient::CCommandResult CIotCommClient::BuildCommandResultFromStandardRep
 
     // Extract message
     for (nMsgLen = 4; nMsgLen < nDataLen && lpData[nMsgLen] != 0; nMsgLen++)
-        ;
+    {
+    }
     hRes = Utf8BytesToWstring(lpData + 4, nMsgLen - 4, strMessage);
     if (FAILED(hRes))
     {
@@ -2062,8 +2067,7 @@ static SIZE_T ValidateUserName(_In_z_ LPCSTR szUserNameA)
 
 static BOOL IsValidHostname(_In_z_ LPCWSTR szHostNameW)
 {
-    union
-    {
+    union {
         IN_ADDR sAddr4;
         IN6_ADDR sAddr6;
     } u;
@@ -2087,7 +2091,8 @@ static BOOL IsValidHostnameAndPort(_In_z_ LPCWSTR szHostNameAndPortW)
     {
         // Extract IPv6 between square brackets
         for (sW = szHostNameAndPortW + 1; *sW != 0 && *sW != L']'; sW++)
-            ;
+        {
+        }
         if (*sW == 0)
         {
             return FALSE;

@@ -16,6 +16,7 @@ BOOL RundownProt_Acquire(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
 {
     LONG initVal, newVal;
 
+    // Increment only while teardown has not claimed the high bit.
     newVal = _InterlockedOr(lpnValue, 0);
     do
     {
@@ -46,7 +47,7 @@ VOID RundownProt_Release(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
 
 VOID RundownProt_WaitForRelease(_Inout_ _Interlocked_operand_ LONG volatile *lpnValue)
 {
-    // Mark rundown protection as shutting down
+    // Prevent new acquisitions before waiting for existing holders to leave.
     _InterlockedOr(lpnValue, RP_TEARING_DOWN_MASK);
 
     // Wait until no locks active

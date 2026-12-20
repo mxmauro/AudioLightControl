@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Expose the optional lighting channels produced by an audio-driven effect.
 class IAudioEffectOutput
 {
 public:
@@ -29,13 +30,6 @@ public:
         return {};
     }
 
-    virtual BOOL GetSpectrumColorLevels(_Out_ float &fValue, _Out_ float &fWhite, _Out_ float &fMaster) const noexcept
-    {
-        fValue = fWhite = 0.0f;
-        fMaster = 1.0f;
-        return FALSE;
-    }
-
     virtual BOOL HasRGBStripColors() const noexcept
     {
         return FALSE;
@@ -45,12 +39,6 @@ public:
     {
         UNREFERENCED_PARAMETER(lpsColors);
         UNREFERENCED_PARAMETER(nColorCount);
-    }
-
-    virtual BOOL GetBandSpectrumLevels(_Out_writes_(CAudioAnalyzer::BAND_COUNT) float afLevels[]) const noexcept
-    {
-        UNREFERENCED_PARAMETER(afLevels);
-        return FALSE;
     }
 
     virtual BOOL HasWhiteColor() const noexcept

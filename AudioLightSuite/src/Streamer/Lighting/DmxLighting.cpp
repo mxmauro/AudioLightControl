@@ -53,14 +53,11 @@ HRESULT CDmxLighting::SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevice, 
     return hRes;
 }
 
-VOID CDmxLighting::FirstRender() noexcept
-{
-    TimerTick();
-}
-
 VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     BYTE uRed = 0, uGreen = 0, uBlue = 0;
+    CBaseAudioProcessor::RGB aPreview[24]{};
+    SIZE_T nPreview = 0;
 
     {
         CRwMutex::CAutoExclusiveLock lockFixtures(m_cResolvedFixturesRwMutex);
@@ -69,10 +66,17 @@ VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
         {
             if (sFixture.cEffectDirector)
             {
+                CBaseAudioProcessor::RGB sColor{};
+
                 sFixture.cEffectDirector->Process(sFrame, GetCurrentTimeMs());
+                if (nPreview < _countof(aPreview) && sFixture.cEffectDirector->GetUniformColor(sColor))
+                {
+                    aPreview[nPreview++] = sColor;
+                }
             }
         }
     }
+    PublishVisualization(aPreview, nPreview);
     if ((!m_lpNodeDevice) || m_lpNodeDevice->IsConnected() == FALSE)
     {
         return;
@@ -86,6 +90,10 @@ VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
             uRed = (BYTE)((USHORT)m_sCurrentState.uManualRed * (USHORT)m_sCurrentState.uManualBrightness / 255);
             uGreen = (BYTE)((USHORT)m_sCurrentState.uManualGreen * (USHORT)m_sCurrentState.uManualBrightness / 255);
             uBlue = (BYTE)((USHORT)m_sCurrentState.uManualBlue * (USHORT)m_sCurrentState.uManualBrightness / 255);
+            CBaseAudioProcessor::RGB sManual{ static_cast<USHORT>(uRed * 257), static_cast<USHORT>(uGreen * 257),
+                                              static_cast<USHORT>(uBlue * 257) };
+
+            PublishVisualization(&sManual, 1);
         }
 
         // Render the validated fixture map atomically so reconnect validation cannot race an audio update.
@@ -102,12 +110,6 @@ VOID CDmxLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 
         m_lpNodeDevice->SendRawDmxChannelData(m_byLightingSlot, 1, m_sCurrentState.aUniverse, sizeof(m_sCurrentState.aUniverse));
     }
-}
-
-VOID CDmxLighting::TimerTick() noexcept
-{
-    CBaseLighting::TimerTick();
-    RenderUniversePreview();
 }
 
 HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
@@ -377,8 +379,9 @@ HRESULT CDmxLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNo
 
         for (SIZE_T nChannelOffset = 0; nChannelOffset < sFixture.vecChannelMappings.size(); nChannelOffset++)
         {
-            SIZE_T nUniverseOffset = sFixture.nStartChannel - 1 + nChannelOffset;
+            SIZE_T nUniverseOffset;
 
+            nUniverseOffset = sFixture.nStartChannel - 1 + nChannelOffset;
             if (aUsedChannels[nUniverseOffset] != FALSE)
             {
                 return Fail(L"DMX fixture channels overlap");
@@ -418,8 +421,9 @@ VOID CDmxLighting::WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOO
     USHORT nRed = 0, nGreen = 0, nBlue = 0, nWhite = 0, nUV = 0, nDimmer = USHRT_MAX;
     USHORT nPan = 0x7FFF, nTilt = 0x7FFF;
     BOOL bHasRGBColor = FALSE, bHasWhiteColor = FALSE, bStrobe = FALSE;
-    SIZE_T nOffset = sFixture.nStartChannel - 1;
+    SIZE_T nOffset;
 
+    nOffset = sFixture.nStartChannel - 1;
     if (bFixed != FALSE)
     {
         nRed = static_cast<USHORT>(uRed | (static_cast<USHORT>(uRed) << 8));
@@ -624,81 +628,5 @@ VOID CDmxLighting::OnNodeConnectionStateChanged(_In_ BOOL bConnected, _In_ HRESU
     else
     {
         SetDeviceStatus(FAILED(hRes) ? L"Disconnected" : L"Connecting", 0);
-    }
-}
-
-VOID CDmxLighting::RenderUniversePreview() noexcept
-{
-    SIZE_T nResolvedFixturesCount;
-    BOOL bFixedIsActive;
-    BYTE uRed = 0;
-    BYTE uGreen = 0;
-    BYTE uBlue = 0;
-
-    {
-        CRwMutex::CAutoSharedLock lockFixtures(m_cResolvedFixturesRwMutex);
-
-        nResolvedFixturesCount = m_vecResolvedFixtures.size();
-    }
-
-    {
-        CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
-
-        bFixedIsActive = m_sCurrentState.bFixedIsActive;
-        if (bFixedIsActive != FALSE)
-        {
-            uRed = (BYTE)((USHORT)m_sCurrentState.uManualRed * (USHORT)m_sCurrentState.uManualBrightness / 255);
-            uGreen = (BYTE)((USHORT)m_sCurrentState.uManualGreen * (USHORT)m_sCurrentState.uManualBrightness / 255);
-            uBlue = (BYTE)((USHORT)m_sCurrentState.uManualBlue * (USHORT)m_sCurrentState.uManualBrightness / 255);
-        }
-    }
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[97mFixtures:\x1b[0m %u",
-                                     static_cast<UINT>(nResolvedFixturesCount));
-    for (SIZE_T nFixture = 0; nFixture < m_vecConfigFixtures.size(); nFixture++)
-    {
-        const CConfig::DmxFixture &sConfigFixture = m_vecConfigFixtures[nFixture];
-        CBaseAudioProcessor::RGB sColor{};
-        WCHAR szEffectNameW[48]{};
-        USHORT nStartChannel = sConfigFixture.nStartChannel;
-        USHORT nEndChannel = nStartChannel;
-        INT iRow = 5 + static_cast<INT>(nFixture) * 2;
-
-        if (bFixedIsActive != FALSE)
-        {
-            sColor.uRed = static_cast<USHORT>(uRed * 257);
-            sColor.uGreen = static_cast<USHORT>(uGreen * 257);
-            sColor.uBlue = static_cast<USHORT>(uBlue * 257);
-            wcsncpy_s(szEffectNameW, L"Manual override", _TRUNCATE);
-        }
-        else
-        {
-            CRwMutex::CAutoSharedLock lockFixtures(m_cResolvedFixturesRwMutex);
-
-            if (nFixture < m_vecResolvedFixtures.size())
-            {
-                const ResolvedFixture_t &sFixture = m_vecResolvedFixtures[nFixture];
-
-                nStartChannel = sFixture.nStartChannel;
-                nEndChannel = static_cast<USHORT>(nStartChannel + sFixture.vecChannelMappings.size() - 1);
-                if (sFixture.cEffectDirector)
-                {
-                    LPCSTR szEffectNameA = sFixture.cEffectDirector->GetActiveEffectName();
-
-                    ::MultiByteToWideChar(CP_UTF8, 0, szEffectNameA, -1, szEffectNameW, _countof(szEffectNameW));
-                    sFixture.cEffectDirector->GetUniformColor(sColor);
-                }
-            }
-            else if (!sConfigFixture.vecChannelMappings.empty())
-            {
-                nEndChannel = static_cast<USHORT>(nStartChannel + sConfigFixture.vecChannelMappings.size() - 1);
-            }
-        }
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H%*ls", iRow, GetClientWidth(), L"");
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H\x1b[97m#%u\x1b[0m %.*s %u-%u %.*s", iRow,
-                                         static_cast<UINT>(nFixture + 1), 12, sConfigFixture.strType.c_str(), nStartChannel, nEndChannel,
-                                         14, szEffectNameW);
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;%dH\x1b[48;2;%u;%u;%um    \x1b[0m", iRow,
-                                         (std::max)(1, GetClientWidth() - 3), sColor.uRed / 257, sColor.uGreen / 257, sColor.uBlue / 257);
     }
 }

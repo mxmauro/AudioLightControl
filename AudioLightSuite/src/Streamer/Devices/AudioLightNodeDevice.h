@@ -10,6 +10,7 @@
 
 class CAudioLightNodeDevice;
 
+// Let each lighting output validate its node configuration and observe connection changes.
 class IAudioLightNodeLighting
 {
 public:
@@ -45,7 +46,7 @@ private:
 class CAudioLightNodeDevice
 {
 public:
-    CAudioLightNodeDevice() noexcept;
+    CAudioLightNodeDevice();
     CAudioLightNodeDevice(_In_ const CAudioLightNodeDevice &) = delete;
     CAudioLightNodeDevice(_Inout_ CAudioLightNodeDevice &&) = delete;
     ~CAudioLightNodeDevice() noexcept;
@@ -90,8 +91,7 @@ private:
     std::vector<Subscriber_t> m_vecSubscribers;
     SIZE_T m_nNextSubscriptionId{ 1 };
 
-    struct
-    {
+    struct {
         CThread cThread;
         CAudioLightNodeClient cClient;
         CWindowsEvent cClientClosedEvent;

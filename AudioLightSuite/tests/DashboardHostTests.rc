@@ -1,0 +1,3 @@
+#include "../src/Streamer/resource.h"
+#include <winres.h>
+IDR_STREAMER_FRONTEND RCDATA "../src/Streamer/Frontend/dist/index.html"

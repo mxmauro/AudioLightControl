@@ -9,7 +9,9 @@ class CWindowsHandle
 {
 public:
     CWindowsHandle() noexcept = default;
-    explicit CWindowsHandle(_In_ HANDLE hHandle) noexcept : m_hHandle(hHandle) {}
+    explicit CWindowsHandle(_In_ HANDLE hHandle) noexcept : m_hHandle(hHandle)
+    {
+    }
 
     CWindowsHandle(_In_ const CWindowsHandle &) = delete;
     CWindowsHandle(_Inout_ CWindowsHandle &&) = delete;

@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Return monotonic performance-counter time for elapsed-time calculations.
 ULONGLONG GetCurrentTimeMs();
 
 // -----------------------------------------------------------------------------

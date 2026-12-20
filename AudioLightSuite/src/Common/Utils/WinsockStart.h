@@ -8,6 +8,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Balance Winsock startup and cleanup for the owning scope.
 class CWinsockStart
 {
 public:

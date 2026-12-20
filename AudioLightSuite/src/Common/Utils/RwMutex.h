@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Provide scoped shared, exclusive, and nonblocking SRW locks.
 class CRwMutex
 {
 public:
@@ -53,6 +54,58 @@ public:
 
     private:
         CRwMutex &m_cRwMutex;
+    };
+
+    class CAutoTryExclusiveLock
+    {
+    public:
+        explicit CAutoTryExclusiveLock(_In_ CRwMutex &cMutex) noexcept
+            : m_cMutex(cMutex), m_bAcquired(::TryAcquireSRWLockExclusive(&cMutex.m_rwLock))
+        {
+        }
+        CAutoTryExclusiveLock(_In_ const CAutoTryExclusiveLock &) = delete;
+        CAutoTryExclusiveLock &operator=(_In_ const CAutoTryExclusiveLock &) = delete;
+        ~CAutoTryExclusiveLock() noexcept
+        {
+            if (m_bAcquired)
+            {
+                ::ReleaseSRWLockExclusive(&m_cMutex.m_rwLock);
+            }
+        }
+        BOOL Acquired() const noexcept
+        {
+            return m_bAcquired;
+        }
+
+    private:
+        CRwMutex &m_cMutex;
+        BOOL m_bAcquired;
+    };
+
+    class CAutoTrySharedLock
+    {
+    public:
+        explicit CAutoTrySharedLock(_In_ CRwMutex &cMutex) noexcept
+            : m_cMutex(cMutex), m_bAcquired(::TryAcquireSRWLockShared(&cMutex.m_rwLock))
+        {
+        }
+        CAutoTrySharedLock(_In_ const CAutoTrySharedLock &) = delete;
+        CAutoTrySharedLock &operator=(_In_ const CAutoTrySharedLock &) = delete;
+        ~CAutoTrySharedLock() noexcept
+        {
+            if (m_bAcquired)
+            {
+                ::ReleaseSRWLockShared(&m_cMutex.m_rwLock);
+            }
+        }
+        BOOL Acquired() const noexcept
+        {
+            return m_bAcquired;
+        }
+
+    private:
+        CRwMutex &m_cMutex;
+        BOOL m_bAcquired;
     };
 
 private:

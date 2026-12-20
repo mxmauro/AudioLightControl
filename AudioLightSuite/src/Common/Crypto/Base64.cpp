@@ -27,7 +27,7 @@ HRESULT Encode(_In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen, 
         return E_INVALIDARG;
     }
 
-    // Calculate output size
+    // Ask Windows for the required size before allocating the encoded string.
     dwFlags |= (bIsUrl != FALSE) ? CRYPT_STRING_BASE64URI : CRYPT_STRING_BASE64;
     dwOutSize = 0;
     if (!::CryptBinaryToStringA(reinterpret_cast<const BYTE *>(lpData), static_cast<DWORD>(nDataLen), dwFlags, nullptr, &dwOutSize))
@@ -53,7 +53,7 @@ HRESULT Encode(_In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen, 
         return hRes;
     }
 
-    // Remove trailing null terminator if present
+    // Exclude the API's terminator from the returned string value.
     if (!encoded.empty() && encoded.back() == L'\0')
     {
         encoded.pop_back();
@@ -79,6 +79,7 @@ HRESULT Decode(_In_reads_(nDataLen) LPCSTR szDataA, _In_ SIZE_T nDataLen, _In_ B
     {
         return E_INVALIDARG;
     }
+    // Ignore surrounding whitespace before passing the encoded data to Windows.
     while (*szDataA == ' ' || *szDataA == '\t' || *szDataA == '\r' || *szDataA == '\n')
     {
         ++szDataA;

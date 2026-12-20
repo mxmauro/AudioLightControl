@@ -23,6 +23,7 @@ int main()
     const float afA[] = { 0.25f, 0.5f };
     const float afB[] = { -0.5f, -0.25f };
 
+    // Compare one continuous input with the same samples split across capture packets.
     for (std::size_t nIndex = 0; nIndex < vecInput.size(); nIndex++)
     {
         vecInput[nIndex] = std::sin(static_cast<float>(nIndex) * 0.015f);
@@ -38,6 +39,7 @@ int main()
         const std::size_t nLeft = static_cast<std::size_t>(dSourcePosition);
         const float fFraction = static_cast<float>(dSourcePosition - nLeft);
         const float fExpected = vecInput[nLeft] + (vecInput[nLeft + 1] - vecInput[nLeft]) * fFraction;
+
         Check(std::abs(vecWhole[nIndex] - fExpected) < 1.0e-5f, "incorrect interpolation");
     }
     for (std::uint32_t ulRate : { 32000U, 24000U, 22050U })
@@ -83,6 +85,7 @@ static std::vector<float> Convert(_In_ const std::vector<float> &vecInput, _In_ 
     std::vector<float> vecResult;
     std::size_t nOffset = 0;
     std::size_t nBlock = 0;
+
     while (nOffset < vecInput.size())
     {
         std::size_t nCount, nCapacity, nProduced;

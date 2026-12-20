@@ -45,25 +45,17 @@ HRESULT CWs281xLighting::SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevic
     return hRes;
 }
 
-VOID CWs281xLighting::FirstRender() noexcept
-{
-    TimerTick();
-}
-
-VOID CWs281xLighting::TimerTick() noexcept
-{
-    CBaseLighting::TimerTick();
-    RenderStripPreview();
-}
-
 VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     CBaseAudioProcessor::RGB sColor;
+    BOOL bUniform;
 
     std::shared_ptr<StripState> spState;
 
+    // Retain the strip state while another thread may replace its configuration.
     {
         CMutex::CAutoLock lock(m_cStripStateMutex);
+
         spState = m_spStripState;
     }
     if (!spState)
@@ -72,6 +64,7 @@ VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexce
     }
     {
         CMutex::CAutoLock lock(spState->cMutex);
+
         spState->cEffectDirector.Process(sFrame, GetCurrentTimeMs());
         spState->cEffectDirector.GetStripColors(spState->vecStripColors.data(), spState->vecStripColors.size());
         for (SIZE_T i = 0; i < spState->vecStripColors.size(); i++)
@@ -80,12 +73,18 @@ VOID CWs281xLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexce
             spState->vecRgbBytes[i * 3 + 1] = static_cast<BYTE>(spState->vecStripColors[i].uGreen >> 8);
             spState->vecRgbBytes[i * 3 + 2] = static_cast<BYTE>(spState->vecStripColors[i].uBlue >> 8);
         }
+        PublishVisualization(spState->vecStripColors.data(), spState->vecStripColors.size());
+    }
+    bUniform = GetColor(sColor);
+    if (bUniform)
+    {
+        PublishVisualization(&sColor, 1);
     }
     if (!m_lpNodeDevice || m_lpNodeDevice->IsConnected() == FALSE)
     {
         return;
     }
-    if (GetColor(sColor) != FALSE)
+    if (bUniform != FALSE)
     {
         SendUniformColor(sColor);
         return;
@@ -139,12 +138,14 @@ HRESULT CWs281xLighting::OnManualColorAction(_In_ const ManualColorAction_t &sAc
 HRESULT CWs281xLighting::ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                                            _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept
 {
+    HRESULT hRes;
+
     if (sLighting.eType != CAudioLightNodeClient::LightingTypeWs281x || sLighting.nLedCount == 0 || sLighting.nLedCount > 300)
     {
         wcsncpy_s(szReasonW, nReasonLen, L"Invalid WS281x Node output", _TRUNCATE);
         return E_INVALIDARG;
     }
-    HRESULT hRes = InitializeStripState(sLighting.nLedCount);
+    hRes = InitializeStripState(sLighting.nLedCount);
 
     if (FAILED(hRes))
     {
@@ -183,6 +184,7 @@ HRESULT CWs281xLighting::InitializeStripState(_In_ USHORT nStripLength) noexcept
     }
     {
         CMutex::CAutoLock lock(m_cStripStateMutex);
+
         m_spStripState = std::move(spState);
     }
     return S_OK;
@@ -237,50 +239,4 @@ VOID CWs281xLighting::SendUniformColor(_In_ const CBaseAudioProcessor::RGB &sCol
     sCmd.uGreen = sColor.uGreen;
     sCmd.uBlue = sColor.uBlue;
     m_lpNodeDevice->SendSetColor(m_byLightingSlot, sCmd);
-}
-
-VOID CWs281xLighting::RenderStripPreview() noexcept
-{
-    CBaseAudioProcessor::RGB sColor;
-    INT iWidth;
-
-    if ((!m_lpTerminalControl) || (!GetClientRegionHandle()))
-    {
-        return;
-    }
-
-    iWidth = GetClientWidth();
-    if (iWidth < 1)
-    {
-        return;
-    }
-
-    if (GetColor(sColor) != FALSE)
-    {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%u;%u;%um%*ls\x1b[0m", sColor.uRed >> 8,
-                                         sColor.uGreen >> 8, sColor.uBlue >> 8, iWidth, L"");
-        return;
-    }
-
-    std::shared_ptr<StripState> spState;
-    {
-        CMutex::CAutoLock lock(m_cStripStateMutex);
-        spState = m_spStripState;
-    }
-    if (!spState)
-    {
-        return;
-    }
-    {
-        CMutex::CAutoLock lock(spState->cMutex);
-        spState->cEffectDirector.GetStripColors(spState->vecPreviewColors.data(), spState->vecPreviewColors.size());
-    }
-    for (INT iColumn = 0; iColumn < iWidth; iColumn++)
-    {
-        const SIZE_T nColorIndex = static_cast<SIZE_T>(iColumn) * spState->vecPreviewColors.size() / static_cast<SIZE_T>(iWidth);
-        const CBaseAudioProcessor::RGB &sPreviewColor = spState->vecPreviewColors[nColorIndex];
-
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;%u;%u;%um \x1b[0m", iColumn + 1,
-                                         sPreviewColor.uRed >> 8, sPreviewColor.uGreen >> 8, sPreviewColor.uBlue >> 8);
-    }
 }

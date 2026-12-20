@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Translate exceptions at Windows API boundaries without letting them escape.
 template <class F> HRESULT TranslateToHresult(F &&f) noexcept
 {
     try

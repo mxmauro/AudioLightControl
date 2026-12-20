@@ -24,10 +24,17 @@ static HRESULT SetAppUserModelId() noexcept;
 INT APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLineW, _In_ INT nCmdShow)
 {
     HRESULT hRes;
+    LPCSTR szStartupError = nullptr;
 
 #ifdef _DEBUG
     //_CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_CHECK_ALWAYS_DF | _CRTDBG_CHECK_CRT_DF | _CRTDBG_LEAK_CHECK_DF);
 #endif //_DEBUG
+
+    // WebView and the window size use physical pixels for the current monitor.
+    if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) && GetLastError() != ERROR_ACCESS_DENIED)
+    {
+        return (int)HRESULT_FROM_WIN32(GetLastError());
+    }
 
     // Set the process identity before any dialog or other window is created.
     hRes = SetAppUserModelId();
@@ -37,14 +44,9 @@ INT APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
         return (int)hRes;
     }
 
-    // Parse command line parameters
-    hRes = ParseCommandLine(lpCmdLineW);
-    if (FAILED(hRes))
-    {
-        return (int)hRes;
-    }
-
-    return (int)RunStreamerRuntime(hInstance);
+    // Let the dashboard report invalid startup options after it opens.
+    hRes = ParseCommandLine(lpCmdLineW, &szStartupError);
+    return (int)RunStreamerRuntime(hInstance, FAILED(hRes) ? szStartupError : nullptr);
 }
 
 static HRESULT SetAppUserModelId() noexcept

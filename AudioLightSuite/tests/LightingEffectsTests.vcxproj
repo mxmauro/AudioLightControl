@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
@@ -26,14 +26,18 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\src\Streamer;$(ProjectDir)..\src\Common;$(ProjectDir)..\vcpkg_installed\x64-windows-static\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\src\Streamer;$(ProjectDir)..\src\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link><SubSystem>Console</SubSystem></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="LightingEffectsTests.cpp" />
+    <ClCompile Include="..\src\Streamer\EffectBuilder\EffectBuilderModel.cpp" />
     <ClCompile Include="..\src\Streamer\Effects\LightingEffects.cpp" />
-    <ClCompile Include="..\src\Streamer\Effects\EffectPreviewWindow.cpp" />
+    <ClCompile Include="..\src\Streamer\Effects\EffectPreview.cpp" />
+    <ClCompile Include="..\src\Streamer\Config\AppConfig.cpp" />
+    <ClCompile Include="..\src\Common\Crypto\Base64.cpp" />
+    <ClCompile Include="..\src\Common\Utils\MessageBoxUtils.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

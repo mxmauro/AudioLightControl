@@ -6,6 +6,7 @@
 
 CSha256::~CSha256()
 {
+    // Release the provider handle and clear the retained digest.
     if (m_hHash)
     {
         ::BCryptDestroyHash(m_hHash);
@@ -18,6 +19,7 @@ VOID CSha256::Init()
 {
     NTSTATUS nNtStatus;
 
+    // Discard any previous hash before starting a new digest.
     if (m_hHash)
     {
         ::BCryptDestroyHash(m_hHash);
@@ -42,6 +44,7 @@ VOID CSha256::Update(_In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDat
 
 HRESULT CSha256::Finalize()
 {
+    // Release the provider handle whether hashing succeeded or failed.
     if (m_hHash)
     {
         if (SUCCEEDED(m_hRes))

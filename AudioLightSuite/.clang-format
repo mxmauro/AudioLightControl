@@ -1,0 +1,29 @@
+BasedOnStyle: Microsoft
+IndentWidth: 4
+AccessModifierOffset: -4
+TabWidth: 4
+UseTab: Never
+LineEnding: CRLF
+ColumnLimit: 140
+PointerAlignment: Right
+SortIncludes: Never
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterCaseLabel: true
+  AfterControlStatement: Always
+  AfterEnum: false
+  AfterFunction: true
+  AfterNamespace: false
+  AfterStruct: false
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortLambdasOnASingleLine: None
+LambdaBodyIndentation: OuterScope
+PenaltyBreakBeforeFirstCallParameter: 100000
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+SpaceBeforeParens: ControlStatements
+Cpp11BracedListStyle: Block

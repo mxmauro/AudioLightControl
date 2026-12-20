@@ -1,7 +1,7 @@
 # Application manager
 #
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="v0.2.0"
+CONFIG_APP_PROJECT_VER="v0.2.1"
 
 # Bootloader
 #

@@ -400,10 +400,12 @@ HRESULT CHttpClient::DoRequest(_In_ RequestParams_t &sRequestParams) noexcept
         }
 
         // Open request
-        m_hRequest = ::WinHttpOpenRequest(
-            m_hConnect, ((sRequestParams.szMethodW && sRequestParams.szMethodW[0] != 0) ? sRequestParams.szMethodW : L"GET"),
-            strPath.c_str(), nullptr, WINHTTP_NO_REFERER, ((aAcceptPtrs.size() > 0) ? aAcceptPtrs.data() : WINHTTP_DEFAULT_ACCEPT_TYPES),
-            (bIsHttps ? WINHTTP_FLAG_SECURE : 0));
+        m_hRequest =
+            ::WinHttpOpenRequest(m_hConnect,
+                                 ((sRequestParams.szMethodW && sRequestParams.szMethodW[0] != 0) ? sRequestParams.szMethodW : L"GET"),
+                                 strPath.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                 ((aAcceptPtrs.size() > 0) ? aAcceptPtrs.data() : WINHTTP_DEFAULT_ACCEPT_TYPES),
+                                 (bIsHttps ? WINHTTP_FLAG_SECURE : 0));
         if (!m_hRequest)
         {
             hRes = HRESULT_FROM_LASTERROR();
@@ -658,9 +660,10 @@ HRESULT CHttpClient::WsSend(_In_ LPCVOID lpData, _In_ SIZE_T nDataLen, _In_ BOOL
     }
 
     // Send message
-    hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketSend(
-        m_hWebSocket, (bAsText) ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
-        const_cast<LPVOID>(lpData), (DWORD)nDataLen));
+    hRes = HRESULT_FROM_WIN32(::WinHttpWebSocketSend(m_hWebSocket,
+                                                     (bAsText) ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE :
+                                                                 WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
+                                                     const_cast<LPVOID>(lpData), (DWORD)nDataLen));
     // Done
     return hRes;
 }
@@ -1260,6 +1263,7 @@ static std::map<std::wstring, std::wstring> ParseResponseHeaders(_In_ const std:
     while (pos < strRawHeaders.length())
     {
         size_t lineEnd = strRawHeaders.find(L"\r\n", pos);
+
         if (lineEnd == std::wstring::npos)
         {
             break;
@@ -1267,6 +1271,7 @@ static std::map<std::wstring, std::wstring> ParseResponseHeaders(_In_ const std:
 
         std::wstring line = strRawHeaders.substr(pos, lineEnd - pos);
         size_t colon = line.find(L':');
+
         if (colon != std::wstring::npos)
         {
             std::wstring name = line.substr(0, colon);
@@ -1274,6 +1279,7 @@ static std::map<std::wstring, std::wstring> ParseResponseHeaders(_In_ const std:
 
             // Trim leading space from value
             size_t firstNonSpace = value.find_first_not_of(L' ');
+
             if (firstNonSpace != std::wstring::npos)
             {
                 value = value.substr(firstNonSpace);
@@ -1294,9 +1300,11 @@ static std::vector<std::wstring> ParseAcceptTypes(_In_ const std::wstring &strAc
     std::wstring token;
 
     size_t pos = 0;
+
     while (pos < strAcceptHeader.size())
     {
         size_t comma = strAcceptHeader.find(L',', pos);
+
         if (comma == std::wstring::npos)
         {
             comma = strAcceptHeader.size();
@@ -1307,6 +1315,7 @@ static std::vector<std::wstring> ParseAcceptTypes(_In_ const std::wstring &strAc
 
         // Strip parameters: everything after ';'
         size_t semi = token.find(L';');
+
         if (semi != std::wstring::npos)
         {
             token.resize(semi);
@@ -1371,6 +1380,7 @@ static HRESULT SanitizeHeader(_In_z_ LPCWSTR szHeaderW, _Out_ std::pair<std::wst
     }
     // Must be "Name: Value"
     const size_t nColonPos = strInput.find(L':');
+
     if (nColonPos == std::wstring::npos)
     {
         return E_INVALIDARG;
@@ -1409,12 +1419,14 @@ static bool IsWhitespaceOrNewLine(_In_ wchar_t ch) noexcept
 static void TrimSpacesAndNewLines(_Inout_ std::wstring &s)
 {
     size_t b = 0;
+
     while (b < s.size() && IsWhitespaceOrNewLine(s[b]))
     {
         ++b;
     }
 
     size_t e = s.size();
+
     while (e > b && IsWhitespaceOrNewLine(s[e - 1]))
     {
         --e;

@@ -1,0 +1,387 @@
+.builder {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	background: var(--color-surface-950);
+	color: var(--color-surface-50);
+	display: flex;
+	flex-direction: column;
+}
+.builder header,
+.builder .heading,
+.builder .actions,
+.builder .add-effect,
+.builder .numeric,
+.builder .colors,
+.builder .colors label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.builder .heading {
+	justify-content: space-between;
+}
+.builder .effect-options-positioner {
+	z-index: 20;
+}
+.builder .effect-options {
+	width: 100%;
+	max-height: 220px;
+	overflow-y: auto;
+	padding: 4px;
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	background-color: var(--color-surface-800);
+	font-size: 11px;
+}
+.builder .effect-options li {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	padding: 5px 6px;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.builder .effect-combobox-control {
+	display: flex;
+	align-items: stretch;
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	background: var(--color-surface-800);
+}
+.builder .effect-combobox-control .effect-combobox-trigger {
+	width: 28px;
+	flex: 0 0 28px;
+	font-size: 18px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+.builder .small-preview {
+	display: block;
+	background: var(--color-surface-700);
+	border-radius: 3px;
+	height: 12px;
+}
+.builder .option-preview {
+	width: 70px;
+	flex: 0 0 70px;
+}
+.builder .effect-preview {
+	margin-top: 6px;
+}
+.builder .effect-options li[data-highlighted] {
+	background: var(--color-surface-600);
+}
+.builder header {
+	padding: 10px;
+	border-bottom: 1px solid var(--color-surface-700);
+}
+.builder .workspace {
+	display: grid;
+	grid-template-columns: minmax(200px, 1fr) minmax(340px, 2fr);
+	grid-template-rows: minmax(0, 1fr) auto;
+	gap: 8px;
+	padding: 8px;
+	min-height: 0;
+	flex: 1;
+}
+.builder .panel {
+	border: 1px solid var(--color-surface-700);
+	border-radius: 6px;
+	background: var(--color-surface-900);
+	padding: 9px;
+	overflow: auto;
+}
+.builder .json-panel {
+	grid-column: 1;
+	grid-row: 1;
+	display: flex;
+	flex-direction: column;
+}
+.builder .editor {
+	grid-column: 2;
+	grid-row: 1 / 3;
+}
+.builder .preview-panel {
+	grid-column: 1;
+	grid-row: 2;
+}
+.builder .preview-panel .strip-visual {
+	height: 30px;
+}
+.builder .preview-panel p {
+	font-size: 10px;
+	margin-top: 4px;
+}
+.builder pre {
+	flex: 1;
+	overflow: auto;
+	white-space: pre-wrap;
+	color: var(--color-primary-200);
+	font-size: 10px;
+}
+.builder h2 {
+	font-size: 12px;
+	margin: 0 0 9px;
+}
+.builder button,
+.builder input,
+.builder select {
+	color: var(--color-surface-50);
+	background-color: var(--color-surface-800);
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	padding: 4px 6px;
+	font-size: 11px;
+}
+.builder button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+}
+.builder input,
+.builder select {
+	line-height: 16px;
+	padding: 3px 6px;
+}
+.builder .effect-combobox-control input {
+	min-width: 0;
+	flex: 1 1 auto;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+.builder button:disabled {
+	opacity: 0.45;
+}
+.builder .actions button {
+	flex: 1;
+}
+.builder .stack,
+.builder .effect {
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	padding: 7px;
+	margin-bottom: 7px;
+}
+.builder .stack.selected {
+	border-color: var(--color-primary-400);
+}
+.builder .rotation-panel {
+	margin-top: 7px;
+}
+.builder .effect {
+	margin-top: 7px;
+}
+.builder .parameter {
+	display: grid;
+	grid-template-columns: minmax(100px, 1fr) 2fr;
+	gap: 6px;
+	padding: 4px 0;
+	font-size: 10px;
+}
+.builder .parameter-switch {
+	position: relative;
+}
+.builder button.parameter-help {
+	margin-left: 4px;
+	padding: 0;
+	border: 1px solid var(--color-surface-400);
+	border-radius: 50%;
+	width: 14px;
+	height: 14px;
+	font-size: 10px;
+}
+.builder-tooltip-positioner {
+	z-index: 100;
+}
+.builder-tooltip {
+	max-width: 200px;
+	padding: 7px;
+	background: var(--color-surface-700);
+	color: var(--color-surface-50);
+	border: 1px solid var(--color-surface-400);
+	border-radius: 4px;
+	font-size: 10px;
+}
+.builder .effect-title,
+.builder .effect-option-label,
+.builder .effect-output-badges {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.builder .effect-output-badges {
+	flex-wrap: wrap;
+}
+.builder .effect-output-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--color-surface-300);
+}
+.builder .numeric input[type="number"] {
+	width: 80px;
+	min-width: 0;
+	flex: 0 0 80px;
+	appearance: auto;
+}
+.builder .numeric .effect-slider {
+	min-width: 60px;
+	flex: 1;
+}
+.builder .numeric .effect-slider [data-part="range"] {
+	background: var(--color-primary-500);
+}
+.builder .numeric span {
+	min-width: 28px;
+	color: var(--color-surface-400);
+}
+.builder .colors {
+	flex-wrap: wrap;
+}
+.builder .color-parameter {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 6px;
+}
+.builder .colors .color-chip {
+	--chip-size: 10px;
+	gap: 6px;
+}
+.builder .colors .color-picker {
+	cursor: pointer;
+}
+.builder .colors input {
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	overflow: hidden;
+}
+.builder .colors input::-webkit-color-swatch-wrapper {
+	padding: 2px;
+}
+.builder .colors input::-webkit-color-swatch {
+	border-radius: 50%;
+}
+.builder .colors button {
+	padding: 2px;
+}
+.builder .add-effect select {
+	flex: 1;
+	min-width: 0;
+}
+.builder .add-effect {
+	margin-top: 7px;
+}
+.builder .backdrop {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: #000a;
+}
+.builder .confirmation {
+	width: 320px;
+	padding: 16px;
+	background: var(--color-surface-800);
+	border: 1px solid var(--color-surface-500);
+	border-radius: 6px;
+}
+.builder .confirmation strong {
+	font-size: 14px;
+}
+.builder .confirmation p {
+	margin: 8px 0 12px;
+	font-size: 12px;
+	color: var(--color-surface-200);
+}
+.builder .confirmation .actions {
+	justify-content: flex-end;
+}
+.builder .delete-button svg {
+	color: var(--color-error-400);
+}
+.builder button:not(:disabled),
+.builder select:not(:disabled),
+.builder input:not(:disabled) {
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		filter 120ms ease;
+}
+.builder button:not(:disabled),
+.builder select:not(:disabled),
+.builder input[type="color"]:not(:disabled) {
+	cursor: pointer;
+}
+.builder input:focus-visible,
+.builder select:focus-visible {
+	outline: 2px solid var(--color-primary-400);
+	outline-offset: 2px;
+}
+.builder button:not(:disabled):hover,
+.builder select:not(:disabled):hover,
+.builder input:not(:disabled):hover {
+	background-color: var(--color-surface-700);
+	border-color: var(--color-primary-500);
+}
+.builder button:not(:disabled):active {
+	filter: brightness(0.8);
+}
+.builder .effect-combobox-control:hover {
+	background-color: var(--color-surface-700);
+	border-color: var(--color-primary-500);
+}
+.builder .effect-combobox-control:has(:focus-visible) {
+	outline: 2px solid var(--color-primary-400);
+	outline-offset: 2px;
+}
+.builder .effect-combobox-control input:hover,
+.builder .effect-combobox-control input:focus,
+.builder .effect-combobox-control .effect-combobox-trigger:hover,
+.builder .effect-combobox-control .effect-combobox-trigger:active {
+	background: transparent;
+	box-shadow: none;
+	filter: none;
+	outline: none;
+}
+.builder .effect-combobox-control .effect-combobox-trigger:focus-visible {
+	outline: none;
+}
+.builder .confirmation .actions button {
+	flex: none;
+	font-size: 11px;
+}
+
+.builder .effect-selector {
+	flex: 1 1 auto;
+	min-width: 0;
+	justify-content: space-between;
+}
+.builder .effect-selector span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.builder .builder-select {
+	width: auto;
+	max-width: 100%;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 3px 6px;
+	font-size: 11px;
+}
+
+.builder button.effect-output-badges {
+	padding: 0;
+	border: 0;
+	background: transparent;
+}

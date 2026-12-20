@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own a Windows critical section and provide a scoped exclusive lock.
 class CMutex
 {
 public:

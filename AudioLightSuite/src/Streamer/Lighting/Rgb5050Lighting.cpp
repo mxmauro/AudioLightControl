@@ -31,11 +31,6 @@ HRESULT CRgb5050Lighting::SetupNodeDevice(_In_ CAudioLightNodeDevice *lpNodeDevi
     return hRes;
 }
 
-VOID CRgb5050Lighting::FirstRender() noexcept
-{
-    TimerTick();
-}
-
 VOID CRgb5050Lighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     ULONGLONG ullNow;
@@ -43,6 +38,7 @@ VOID CRgb5050Lighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexc
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
     BOOL bSendCommand = FALSE;
 
+    // Keep automatic output current while manual mode controls whether it is sent.
     ullNow = GetCurrentTimeMs();
     m_cEffectDirector.Process(sFrame, ullNow);
     if (!GetAutomaticRGB(uAutoRed, uAutoGreen, uAutoBlue))
@@ -74,26 +70,29 @@ VOID CRgb5050Lighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexc
     }
 }
 
-VOID CRgb5050Lighting::TimerTick() noexcept
+BOOL CRgb5050Lighting::GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) noexcept
 {
-    ULONGLONG ullNow = GetCurrentTimeMs();
-    BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
-    INT iColorBarWidth;
+    BYTE uRed, uGreen, uBlue;
 
-    CBaseLighting::TimerTick();
-
+    if (!lpColors)
     {
-        CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
-
-        GetCurrentRGBNoLock(ullNow, &uCurrentRed, &uCurrentGreen, &uCurrentBlue);
+        return FALSE;
     }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateRwMutex);
 
-    iColorBarWidth = GetClientWidth();
-    if (iColorBarWidth > 0)
+    if (!lock.Acquired())
     {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[48;2;%d;%d;%dm%*ls\x1b[0m", uCurrentRed, uCurrentGreen,
-                                         uCurrentBlue, iColorBarWidth, L"");
+        return FALSE;
     }
+    // Expand the current uniform color into the fixed-size dashboard preview.
+    GetCurrentRGBNoLock(GetCurrentTimeMs(), &uRed, &uGreen, &uBlue);
+    for (SIZE_T n = 0; n < 24; n++)
+    {
+        lpColors[n * 3] = uRed;
+        lpColors[n * 3 + 1] = uGreen;
+        lpColors[n * 3 + 2] = uBlue;
+    }
+    return TRUE;
 }
 
 HRESULT CRgb5050Lighting::OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept
@@ -101,6 +100,7 @@ HRESULT CRgb5050Lighting::OnManualColorAction(_In_ const ManualColorAction_t &sA
     ULONGLONG ullNow;
     BYTE uCurrentRed, uCurrentGreen, uCurrentBlue;
     BOOL bSendCommand = FALSE;
+
     ullNow = GetCurrentTimeMs();
     CMutex::CAutoLock lockCommand(m_cCommandMutex);
 
@@ -243,8 +243,9 @@ VOID CRgb5050Lighting::GetCurrentRGBNoLock(_In_ ULONGLONG ullNow, _Out_ LPBYTE l
     {
         if (ullNow >= m_sCurrentState.ullStartMs && ullNow < m_sCurrentState.ullStartMs + (ULONGLONG)m_sCurrentState.uFadeMs)
         {
-            float fProgress = 1.0f - float(ullNow - m_sCurrentState.ullStartMs) / float(m_sCurrentState.uFadeMs);
+            float fProgress;
 
+            fProgress = 1.0f - float(ullNow - m_sCurrentState.ullStartMs) / float(m_sCurrentState.uFadeMs);
             *lpuRed = BYTE((float)m_sCurrentState.uRed * fProgress);
             *lpuGreen = BYTE((float)m_sCurrentState.uGreen * fProgress);
             *lpuBlue = BYTE((float)m_sCurrentState.uBlue * fProgress);

@@ -1,0 +1,6 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup><Filter Include="Source Files"><UniqueIdentifier>{DAC8404D-35A7-4E80-93C6-62A82BECC40A}</UniqueIdentifier></Filter><Filter Include="Resource Files"><UniqueIdentifier>{5270F3EE-6C3E-4105-8E5F-9589ED006A65}</UniqueIdentifier></Filter></ItemGroup>
+  <ItemGroup><ClCompile Include="DashboardHostTests.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Streamer\WebView\DashboardHost.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Streamer\WebView\VisualizationBridge.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Streamer\Audio\AudioSourceController.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Streamer\Audio\AudioCapture.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Streamer\Config\ConfigFileSelector.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="..\src\Common\Utils\MessageBoxUtils.cpp"><Filter>Source Files</Filter></ClCompile></ItemGroup>
+  <ItemGroup><ResourceCompile Include="DashboardHostTests.rc"><Filter>Resource Files</Filter></ResourceCompile></ItemGroup>
+</Project>

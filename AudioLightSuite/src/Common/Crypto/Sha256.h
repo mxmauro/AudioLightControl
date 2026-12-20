@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own an incremental SHA-256 operation and its resulting digest.
 class CSha256
 {
 public:

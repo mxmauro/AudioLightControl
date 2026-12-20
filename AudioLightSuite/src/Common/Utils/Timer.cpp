@@ -2,6 +2,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Cache the counter frequency used to convert monotonic ticks to milliseconds.
 static LARGE_INTEGER liPerfFreq = []
 {
     LARGE_INTEGER li;

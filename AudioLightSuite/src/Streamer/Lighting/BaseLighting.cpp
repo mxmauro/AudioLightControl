@@ -1,14 +1,9 @@
-#pragma once
-
 #include "BaseLighting.h"
-#include "TUI\TUiFrameWindow.h"
-#include "Utils\FNV.h"
 #include "Utils\Timer.h"
 
 // -----------------------------------------------------------------------------
 
-CBaseLighting::CBaseLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept
-    : CTUiWindow(), CPersistantSettings(), m_cAudioProcessors(cAudioProcessors)
+CBaseLighting::CBaseLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept : m_cAudioProcessors(cAudioProcessors)
 {
     SetDeviceStatus(L"Not initialized", 0);
 }
@@ -20,19 +15,6 @@ CBaseLighting::~CBaseLighting() noexcept
         memset(m_szDeviceNameW, 0, wcslen(m_szDeviceNameW) * sizeof(WCHAR));
         free(m_szDeviceNameW);
     }
-}
-
-HRESULT CBaseLighting::OnPostAttachEvent() noexcept
-{
-    CTUiFrameWindow *lpFrameWindow;
-
-    lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
-    if (lpFrameWindow && m_szDeviceNameW)
-    {
-        return lpFrameWindow->SetCaption(m_szDeviceNameW);
-    }
-
-    return S_OK;
 }
 
 HRESULT CBaseLighting::SetupDeviceInfo(_In_z_ LPCWSTR szDeviceNameW) noexcept
@@ -52,27 +34,67 @@ HRESULT CBaseLighting::SetupDeviceInfo(_In_z_ LPCWSTR szDeviceNameW) noexcept
     return S_OK;
 }
 
-ULONGLONG CBaseLighting::GetID() const noexcept
+HRESULT CBaseLighting::GetDeviceStatus(_Out_writes_(nSize) LPWSTR szStatusW, _In_ SIZE_T nSize, _Out_opt_ INT *lpiColor) noexcept
 {
-    LPCSTR szTypeA = GetType();
-    ULONGLONG ullHash;
+    if (!szStatusW || !nSize)
+    {
+        return E_INVALIDARG;
+    }
+    CMutex::CAutoLock lock(m_sDeviceStatus.cMutex);
 
-    ullHash = Hash::Fnv1A64(m_szDeviceNameW, wcslen(m_szDeviceNameW) * sizeof(WCHAR));
-    return Hash::Fnv1A64(szTypeA, strlen(szTypeA), ullHash);
-}
-
-HRESULT CBaseLighting::InitComm() noexcept
-{
+    if (wcsncpy_s(szStatusW, nSize, m_sDeviceStatus.szTextW, _TRUNCATE) == STRUNCATE)
+    {
+        return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+    }
+    if (lpiColor)
+    {
+        *lpiColor = m_sDeviceStatus.iTextColor;
+    }
     return S_OK;
 }
 
-VOID CBaseLighting::DeinitComm() noexcept
+BOOL CBaseLighting::GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) noexcept
 {
+    if (!lpColors)
+    {
+        return FALSE;
+    }
+    // Skip this frame instead of blocking the thread that publishes lighting output.
+    CRwMutex::CAutoTrySharedLock lock(m_cVisualizationLock);
+
+    if (!lock.Acquired() || !m_bVisualizationAvailable)
+    {
+        return FALSE;
+    }
+    memcpy(lpColors, m_auVisualization, sizeof(m_auVisualization));
+    return TRUE;
+}
+
+VOID CBaseLighting::PublishVisualization(_In_reads_(nColors) const CBaseAudioProcessor::RGB *lpColors, _In_ SIZE_T nColors) noexcept
+{
+    if (!lpColors || !nColors)
+    {
+        return;
+    }
+    CRwMutex::CAutoTryExclusiveLock lock(m_cVisualizationLock);
+
+    if (!lock.Acquired())
+    {
+        return;
+    }
+    // Resample any strip length to the dashboard's fixed 24-pixel preview.
+    for (SIZE_T n = 0; n < 24; n++)
+    {
+        const CBaseAudioProcessor::RGB &sColor = lpColors[n * nColors / 24];
+        m_auVisualization[n * 3] = static_cast<BYTE>(sColor.uRed >> 8);
+        m_auVisualization[n * 3 + 1] = static_cast<BYTE>(sColor.uGreen >> 8);
+        m_auVisualization[n * 3 + 2] = static_cast<BYTE>(sColor.uBlue >> 8);
+    }
+    m_bVisualizationAvailable = TRUE;
 }
 
 VOID CBaseLighting::TimerTick() noexcept
 {
-    RenderDeviceStatus();
 }
 
 BOOL CBaseLighting::SupportsManualColorActions() const noexcept
@@ -92,88 +114,5 @@ VOID CBaseLighting::SetDeviceStatus(_In_z_ LPCWSTR szReasonW, _In_ INT iColor) n
     CMutex::CAutoLock lock(m_sDeviceStatus.cMutex);
 
     wcsncpy_s(m_sDeviceStatus.szTextW, szReasonW, _TRUNCATE);
-    m_sDeviceStatus.nTextLen = wcslen(m_sDeviceStatus.szTextW);
     m_sDeviceStatus.iTextColor = iColor;
-
-    m_sDeviceStatus.ullLastRefreshMs = 0;
-    m_sDeviceStatus.nTextOffset = SIZE_MAX;
-    m_sDeviceStatus.iLastVisibleStatusChars = INT_MAX;
-}
-
-VOID CBaseLighting::RenderDeviceStatus() noexcept
-{
-    static constexpr WCHAR STATUS_SCROLL_SEPARATOR[] = L" | ";
-    WCHAR szStatusW[128];
-    SIZE_T nStatusLen;
-    INT iStatusColor;
-    ULONGLONG ullNow;
-    INT iVisibleStatusChars;
-
-    iVisibleStatusChars = GetClientWidth() - 8;
-    if (iVisibleStatusChars <= 0)
-    {
-        return;
-    }
-    if (static_cast<SIZE_T>(iVisibleStatusChars) > _countof(szStatusW))
-    {
-        iVisibleStatusChars = static_cast<INT>(_countof(szStatusW));
-    }
-
-    {
-        CMutex::CAutoLock lock(m_sDeviceStatus.cMutex);
-
-        ullNow = GetCurrentTimeMs();
-        if (m_sDeviceStatus.nTextOffset != SIZE_MAX && ullNow - m_sDeviceStatus.ullLastRefreshMs < 200)
-        {
-            return;
-        }
-        m_sDeviceStatus.ullLastRefreshMs = ullNow;
-
-        // NOTE: Remember the client width does not
-
-        if (m_sDeviceStatus.nTextLen <= static_cast<SIZE_T>(iVisibleStatusChars))
-        {
-            if (m_sDeviceStatus.nTextOffset != SIZE_MAX && m_sDeviceStatus.iLastVisibleStatusChars == iVisibleStatusChars)
-            {
-                return; // No need to re-render a visible text
-            }
-
-            m_sDeviceStatus.nTextOffset = 0; // No offset
-
-            wcsncpy_s(szStatusW, m_sDeviceStatus.szTextW, _TRUNCATE);
-            nStatusLen = m_sDeviceStatus.nTextLen;
-        }
-        else
-        {
-            SIZE_T nTextOfs, nFullTextLen;
-
-            nFullTextLen = m_sDeviceStatus.nTextLen + (_countof(STATUS_SCROLL_SEPARATOR) - 1);
-
-            m_sDeviceStatus.nTextOffset += 1;
-            if (m_sDeviceStatus.nTextOffset >= nFullTextLen)
-            {
-                m_sDeviceStatus.nTextOffset = 0;
-            }
-
-            nTextOfs = m_sDeviceStatus.nTextOffset;
-            nStatusLen = static_cast<SIZE_T>(iVisibleStatusChars);
-            for (SIZE_T n = 0; n < nStatusLen; n++)
-            {
-                szStatusW[n] = (nTextOfs < m_sDeviceStatus.nTextLen) ? m_sDeviceStatus.szTextW[nTextOfs]
-                                                                     : STATUS_SCROLL_SEPARATOR[nTextOfs - m_sDeviceStatus.nTextLen];
-
-                nTextOfs += 1;
-                if (nTextOfs >= nFullTextLen)
-                {
-                    nTextOfs = 0;
-                }
-            }
-        }
-
-        m_sDeviceStatus.iLastVisibleStatusChars = iVisibleStatusChars;
-        iStatusColor = m_sDeviceStatus.iTextColor;
-    }
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[%d;1H\x1b[97mStatus:\x1b[0m \x1b[%dm%-*.*s\x1b[0m", DEVICE_STATUS_ROW,
-                                     iStatusColor, iVisibleStatusChars, static_cast<INT>(nStatusLen), szStatusW);
 }

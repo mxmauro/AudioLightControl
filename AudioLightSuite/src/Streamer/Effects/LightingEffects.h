@@ -25,6 +25,7 @@ public:
         EffectRhythmGate,
         EffectBreathingLight,
         EffectPaletteCrossfade,
+        EffectBandCrossfade,
         EffectLightningStorm,
         EffectDoublePulse,
         EffectNeonGlitch,
@@ -33,7 +34,6 @@ public:
         EffectCometChase,
         EffectFrequencyColorFlow,
         EffectBeatSparks,
-        EffectTravelingWave,
         EffectBeatTriggeredColorSweep,
         EffectMovingDarkGaps,
         EffectRotatingRainbow,
@@ -45,7 +45,6 @@ public:
         EffectFireFlameFlicker,
         EffectBreathingGradient,
         EffectColorWipe,
-        EffectAuroraFlow,
         EffectParticleCollision,
     } Effect;
 
@@ -105,8 +104,6 @@ public:
         ParamColor,
         ParamOnBrightness,
         ParamOffBrightness,
-        ParamPeriodMs,
-        ParamPeriodSeconds,
         ParamInhaleMs,
         ParamExhaleMs,
         ParamMinBrightness,
@@ -134,6 +131,11 @@ public:
         ParamGapWidthPixels,
         ParamGapBrightness,
         ParamNeonPalette,
+        ParamDirection,
+        ParamSolid,
+        ParamMirror,
+        ParamAnimationTime,
+        ParamWaveCount,
         ParamCount
     } Parameter;
 
@@ -165,7 +167,17 @@ public:
     {
         if (lpsColors && nColorCount == m_vecColors.size())
         {
-            memcpy(lpsColors, m_vecColors.data(), nColorCount * sizeof(*lpsColors));
+            if (GetNumber(ParamMirror, 0.0f, 0.0f, 1.0f) != 0.0f)
+            {
+                for (SIZE_T n = 0; n < nColorCount; n++)
+                {
+                    lpsColors[n] = m_vecColors[nColorCount - 1 - n];
+                }
+            }
+            else
+            {
+                memcpy(lpsColors, m_vecColors.data(), nColorCount * sizeof(*lpsColors));
+            }
         }
     }
 
@@ -251,9 +263,18 @@ public:
     CachedParameter m_aParameters[ParamCount];
 
     float m_aNumberValues[NumberCount]{};
+    typedef struct SpectrumState_s {
+        float fSubValidity{ 0.0f }, fSubDecay{ 0.0f }, fBassValidity{ 0.0f }, fBassDecay{ 0.0f };
+        float fHighValidity{ 0.0f }, fHighDecay{ 0.0f }, fHighSmooth{ 0.0f }, fSpark{ 0.0f };
+        UINT32 ulRandom{ 0xC0FFEEu };
+    } SpectrumState;
+
+    SpectrumState m_sSpectrumState{};
+    float m_afBandLevels[CAudioAnalyzer::BAND_COUNT]{};
     IAudioEffectOutput *m_lpSharedProcessor{ nullptr };
     std::vector<RGB> m_vecColors;
     float m_fElapsedSec{ 0.0f };
+    float m_fAnimationOffset{ 0.0f };
     float m_fStateA{ 0.0f };
     float m_fStateB{ 0.0f };
     float m_fStateC{ 0.0f };
@@ -292,6 +313,7 @@ public:
     HRESULT Initialize(_In_ const CConfig::EffectSelection &sSelection, _In_ const CAudioProcessors &cAudioProcessors,
                        _In_ SIZE_T nStripLength, _In_ ULONGLONG ullSeed) noexcept;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame, _In_ ULONGLONG ullNow) noexcept;
+    BOOL AdoptPlaybackState(_In_ const CLightingEffectDirector &cPrevious) noexcept;
 
     BOOL GetUniformColor(_Out_ CBaseAudioProcessor::RGB &sColor) const noexcept;
     BOOL GetStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept;
@@ -302,6 +324,9 @@ public:
     }
 
     static BOOL IsKnownEffectId(_In_ const std::string &strId) noexcept;
+    static BOOL IsAllowedEffectParameter(_In_ const std::string &strId, _In_ const std::string &strName) noexcept;
+    static BOOL GetAnimationTiming(_In_z_ LPCSTR szId, _Out_ LPCSTR &szParameter, _Out_ UINT &uDefaultMs,
+                                   _Out_ float &fLegacyCycleMs) noexcept;
     static const LPCSTR *GetKnownEffectIds(_Out_ SIZE_T &nEffectCount) noexcept;
     static HRESULT ValidateEffectParameters(_In_ const std::string &strId, _In_ const nlohmann::json &jParameters,
                                             _Out_ std::string &strReason) noexcept;
@@ -334,7 +359,6 @@ private:
     ULONGLONG m_ullPlaybackStart{ 0 };
     ULONGLONG m_ullTransitionStart{ 0 };
     float m_fLastEnergy{ 0.0f };
-    BOOL m_bRotationEnabled{ FALSE };
     UINT32 m_ulMinDurationMs{ 0 };
     UINT32 m_ulMaxDurationMs{ 0 };
     UINT32 m_ulRandom{ 1 };

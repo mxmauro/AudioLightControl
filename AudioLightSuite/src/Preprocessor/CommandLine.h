@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Paths selected for one offline extraction; an empty output path uses the default sidecar name.
 typedef struct CmdLimeParameters_s {
     std::wstring strInputFilePathW;
     std::wstring strOutputFilePathW;

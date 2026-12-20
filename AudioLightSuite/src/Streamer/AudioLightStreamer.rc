@@ -65,6 +65,7 @@ END
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
 IDI_MAINICON            ICON                    "AudioLightStreamer.ico"
+IDR_STREAMER_FRONTEND   RCDATA                  "Frontend\\dist\\index.html"
 
 #endif    // Spanish (Argentina) resources
 /////////////////////////////////////////////////////////////////////////////

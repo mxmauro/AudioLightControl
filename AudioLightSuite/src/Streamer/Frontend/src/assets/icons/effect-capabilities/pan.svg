@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+	<title>Pan</title>
+	<g fill="none" stroke="#32d9f5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M6 8C-5 13 7 20 17 16c6-2 6-5 1-8" />
+		<path d="m2 7 4 1-1 4m17-5-4 1 1 4" />
+	</g>
+</svg>

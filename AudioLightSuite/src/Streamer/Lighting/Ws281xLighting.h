@@ -9,6 +9,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Render addressable strip frames for a node output, with a uniform manual override.
 class CWs281xLighting : public CBaseLighting, public IAudioLightNodeLighting
 {
 public:
@@ -28,24 +29,12 @@ public:
         return "Ws281xLighting";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
     BOOL SupportsManualColorActions() const noexcept final
     {
         return TRUE;
     }
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return DEVICE_FRAME_HEIGHT;
-    }
 
     HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                               _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept final;
@@ -64,7 +53,6 @@ private:
     HRESULT InitializeStripState(_In_ USHORT nStripLength) noexcept;
     BOOL GetColor(_Out_ CBaseAudioProcessor::RGB &sColor) noexcept;
     VOID SendUniformColor(_In_ const CBaseAudioProcessor::RGB &sColor) noexcept;
-    VOID RenderStripPreview() noexcept;
 
 private:
     CAudioLightNodeDevice *m_lpNodeDevice{ nullptr };
@@ -84,8 +72,7 @@ private:
     std::shared_ptr<StripState> m_spStripState;
 
     CMutex m_cManualColorMutex;
-    struct
-    {
+    struct {
         BOOL bFixedIsActive{ FALSE };
         BYTE uRed{ 0 };
         BYTE uGreen{ 0 };

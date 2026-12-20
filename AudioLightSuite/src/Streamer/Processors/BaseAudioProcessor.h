@@ -4,14 +4,13 @@
 #include <windows.h>
 #include "Audio\AudioAnalysis.h"
 #include "..\Effects\AudioEffectOutput.h"
-#include "TUI\TUiWindow.h"
-#include "Utils\PersistantSettings.h"
 #include <memory>
 #include <vector>
 
 // -----------------------------------------------------------------------------
 
-class CBaseAudioProcessor : public CTUiWindow, public CPersistantSettings, public IAudioEffectOutput
+// Provide the shared audio-frame and visualization interface for processors.
+class CBaseAudioProcessor : public IAudioEffectOutput
 {
 protected:
     CBaseAudioProcessor() noexcept = default;
@@ -24,22 +23,15 @@ public:
     CBaseAudioProcessor &operator=(_In_ const CBaseAudioProcessor &) = delete;
     CBaseAudioProcessor &operator=(_Inout_ CBaseAudioProcessor &&) = delete;
 
-    ULONGLONG GetID() const noexcept final;
-
     virtual LPCSTR GetType() const noexcept = 0;
-
-    virtual VOID FirstRender() noexcept = 0;
 
     virtual VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept = 0;
 
     virtual VOID TimerTick() noexcept;
 
-protected:
-    INT GetOutputViewHeight() const noexcept;
-    VOID RenderOutputView() noexcept;
-
-    virtual BOOL HasCompactWhiteStrobeOutput() const noexcept
+    virtual BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept
     {
+        UNREFERENCED_PARAMETER(lpColors);
         return FALSE;
     }
 };

@@ -9,21 +9,20 @@
 #include "Lighting\DmxLighting.h"
 #include "Lighting\GoveeStripLighting.h"
 #include "Lighting\Rgb5050Lighting.h"
-#include "Lighting\SharedManualColorControl.h"
 #include "Lighting\Ws281xLighting.h"
 #include "StreamerRuntime.h"
-#include "Effects\EffectPreviewWindow.h"
-#include "StreamerWindowLayout.h"
-#include "Monitors\AudioAnalysisMonitor.h"
-#include "Monitors\BaseMonitor.h"
+#include "Effects\EffectPreview.h"
+#include "EffectBuilder\EffectBuilder.h"
+#include "EffectBuilder\EffectBuilderModel.h"
+#include "WebView\AudioSnapshot.h"
+#include "WebView\DashboardHost.h"
+#include "WebView\MainWindow.h"
 #include "Audio\AudioCapture.h"
-#include "Audio\AudioSourcePanel.h"
+#include "Audio\AudioSourceController.h"
 #include "Processors\BaseAudioProcessor.h"
 #include "Processors\BandSpectrum.h"
 #include "Processors\SpectrumColor.h"
 #include "Processors\TrebleStrobe.h"
-#include "TUI\TUiFrameWindow.h"
-#include "TUI\TUiWindowManager.h"
 #include "Utils\ComStart.h"
 #include "Utils\Exception2HR.h"
 #include "Utils\MessageBoxUtils.h"
@@ -33,32 +32,19 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 #include "resource.h"
 
 // -----------------------------------------------------------------------------
 
-typedef struct PanelGrid_s {
-    INT iTotalCols, iTotalRows;
-    INT iMaxRowHeight;
-    INT iCurrentX;
-    INT iCurrentY;
-} PanelGrid_t;
-
 typedef struct ConfiguredRuntime_s {
     CLightingList vecLighting;
     std::vector<std::unique_ptr<CAudioLightNodeDevice>> vecNodes;
     std::vector<std::unique_ptr<CGoveeStripDevice>> vecGovee;
-    std::vector<std::unique_ptr<CTUiFrameWindow>> vecFrames;
-    std::unique_ptr<CSharedManualColorControlWindow> cManual;
-    std::unique_ptr<CTUiFrameWindow> cManualFrame;
-    INT iContentHeight{ 1 };
 
     ~ConfiguredRuntime_s() noexcept
     {
-        cManualFrame.reset();
-        cManual.reset();
-        vecFrames.clear();
         for (const std::unique_ptr<CAudioLightNodeDevice> &node : vecNodes)
         {
             node->Deinit();
@@ -69,169 +55,33 @@ typedef struct ConfiguredRuntime_s {
     }
 } ConfiguredRuntime_t;
 
-class CConfigPanel final : public CTUiWindow
-{
-public:
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return 2;
-    }
-
-    HRESULT OnPostAttachEvent() noexcept final
-    {
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[97m[ Select configuration... ]\x1b[0m");
-        TimerTick();
-        return S_OK;
-    }
-
-    VOID OnMouseEvent(_Inout_ CTUiWindowManager::MouseEvent_t &sEvent) noexcept final
-    {
-        if (sEvent.nType == CTUiWindowManager::MouseEventType_t::LeftButtonDown && HitTest(sEvent.iCol, sEvent.iRow))
-        {
-            m_bSelectRequested = TRUE;
-        }
-    }
-
-    BOOL TakeRequest() noexcept
-    {
-        BOOL bRequested = m_bSelectRequested;
-        m_bSelectRequested = FALSE;
-        return bRequested;
-    }
-
-    VOID SetPath(_In_ std::wstring strPathW) noexcept
-    {
-        CReaderWriterMutex::CAutoExclusiveLock lock(m_cTextLock);
-
-        m_strPathW.swap(strPathW);
-        m_nOffset = 0;
-        m_bForward = TRUE;
-        m_bTextDirty = TRUE;
-        m_ullNextScrollMs = GetCurrentTimeMs() + SCROLL_PAUSE_MS;
-    }
-
-    VOID TimerTick() noexcept
-    {
-        WCHAR szTextW[TEXT_WIDTH + 1]{};
-        ULONGLONG ullNow;
-        SIZE_T nLength, nCount, nMaxOffset;
-        BOOL bRender = FALSE;
-
-        if (!m_lpTerminalControl || !m_regionH)
-        {
-            return;
-        }
-        ullNow = GetCurrentTimeMs();
-        {
-            CReaderWriterMutex::CAutoExclusiveLock lock(m_cTextLock);
-
-            nLength = m_strPathW.length();
-            if (nLength > TEXT_WIDTH && m_bTextDirty == FALSE && ullNow >= m_ullNextScrollMs)
-            {
-                nMaxOffset = nLength - TEXT_WIDTH;
-                if (IsSurrogateBoundary(m_strPathW, nMaxOffset) != FALSE)
-                {
-                    nMaxOffset++;
-                }
-                if (m_bForward != FALSE)
-                {
-                    m_nOffset++;
-                    if (IsSurrogateBoundary(m_strPathW, m_nOffset) != FALSE)
-                    {
-                        m_nOffset++;
-                    }
-                    if (m_nOffset >= nMaxOffset)
-                    {
-                        m_nOffset = nMaxOffset;
-                        m_bForward = FALSE;
-                    }
-                }
-                else
-                {
-                    m_nOffset--;
-                    if (IsSurrogateBoundary(m_strPathW, m_nOffset) != FALSE)
-                    {
-                        m_nOffset--;
-                    }
-                    if (m_nOffset == 0)
-                    {
-                        m_bForward = TRUE;
-                    }
-                }
-                m_ullNextScrollMs = ullNow + ((m_nOffset == 0 || m_nOffset == nMaxOffset) ? SCROLL_PAUSE_MS : SCROLL_STEP_MS);
-                m_bTextDirty = TRUE;
-            }
-            if (m_bTextDirty != FALSE)
-            {
-                if (m_strPathW.empty())
-                {
-                    wcsncpy_s(szTextW, L"No configuration loaded", _TRUNCATE);
-                }
-                else
-                {
-                    nCount = (std::min)(TEXT_WIDTH, nLength - m_nOffset);
-                    if (IsSurrogateBoundary(m_strPathW, m_nOffset + nCount) != FALSE)
-                    {
-                        nCount--;
-                    }
-                    wmemcpy_s(szTextW, _countof(szTextW), m_strPathW.c_str() + m_nOffset, nCount);
-                }
-                m_bTextDirty = FALSE;
-                bRender = TRUE;
-            }
-        }
-        if (bRender != FALSE)
-        {
-            m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;1H%-44.44ls", szTextW);
-        }
-    }
-
-private:
-    static BOOL IsSurrogateBoundary(_In_ const std::wstring &strTextW, _In_ SIZE_T nOffset) noexcept
-    {
-        return (nOffset > 0 && nOffset < strTextW.length() && strTextW[nOffset - 1] >= 0xD800 &&
-                strTextW[nOffset - 1] <= 0xDBFF && strTextW[nOffset] >= 0xDC00 && strTextW[nOffset] <= 0xDFFF)
-                   ? TRUE
-                   : FALSE;
-    }
-
-    static constexpr SIZE_T TEXT_WIDTH = 44;
-    static constexpr ULONGLONG SCROLL_STEP_MS = 200;
-    static constexpr ULONGLONG SCROLL_PAUSE_MS = 1000;
-    BOOL m_bSelectRequested{ FALSE };
-    CReaderWriterMutex m_cTextLock;
-    std::wstring m_strPathW;
-    SIZE_T m_nOffset{ 0 };
-    BOOL m_bForward{ TRUE };
-    BOOL m_bTextDirty{ TRUE };
-    ULONGLONG m_ullNextScrollMs{ 0 };
-};
-
 // -----------------------------------------------------------------------------
 
-static CTUiWindowManager cWndMgr;
-static CStreamerWindowLayout cWindowLayout;
 static constexpr ULONG ulProcessingSampleRate = 48000;
-static std::unique_ptr<CAudioSourcePanel> cAudioSourcePanel;
+static std::unique_ptr<CAudioSourceController> cWebAudioSource;
 static CAudioAnalyzer cAudioAnalyzer;
+static CAudioVisualizationSnapshot cVisualizationSnapshot;
+static CDashboardHost cDashboardHost;
+static CStreamerMainWindow cWebWindow;
 static CAudioProcessors cAudioProcessors;
-static CMonitorList vecMonitors;
 static std::unique_ptr<ConfiguredRuntime_t> cActiveState;
 static CReaderWriterMutex cConfiguredLock;
-static CConfigPanel cConfigPanel;
+static CEffectBuilder cEffectBuilder;
 static CConfig cActiveConfig;
+static std::wstring strDashboardPathW;
+static UINT64 ullDashboardGeneration = 0;
 static constexpr GUID STREAMER_GUID = { 0x8d93b6c8, 0xc642, 0x4d5e, { 0x8e, 0x9a, 0xfd, 0x78, 0x02, 0x88, 0xb6, 0x76 } };
-static std::vector<std::unique_ptr<CEffectPreviewWindow>> vecEffectPreviews;
+static std::vector<std::unique_ptr<CEffectPreview>> vecEffectPreviews;
 static CThread cTickThread;
+static std::thread cConfigDialogThread;
+static HANDLE hConfigDialogCancel = nullptr;
+static HRESULT hrConfigDialog = E_UNEXPECTED;
+static std::wstring strConfigDialogPathW;
+static BOOL bCloseAfterConfigDialog = FALSE;
 
 // -----------------------------------------------------------------------------
 
-static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept;
+static HRESULT InitializeWebWindow(_In_ HINSTANCE hInstance) noexcept;
 static VOID Finalize() noexcept;
 
 static VOID TimerTick() noexcept;
@@ -239,28 +89,19 @@ static VOID TimerTick() noexcept;
 static VOID OnAudioData(_In_ const float *lpfPCM, _In_ UINT32 ulSamplesCount, _In_ UINT64 ullDevicePosition,
                         _In_ UINT64 ullCaptureQpcPosition);
 
-static HRESULT CreateSpectrumColorAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid);
-static HRESULT CreateBandSpectrumAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid);
-static HRESULT CreateTrebleStrobeAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid);
-static HRESULT CreateAudioAnalysisMonitor(_Inout_ PanelGrid_t &sPanelGrid);
+static HRESULT CreateSpectrumColorAudioProcessor();
+static HRESULT CreateBandSpectrumAudioProcessor();
+static HRESULT CreateTrebleStrobeAudioProcessor();
 static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRuntime_t &sState) noexcept;
-static HRESULT PrepareManualControl(_Inout_ ConfiguredRuntime_t &sState) noexcept;
-static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW) noexcept;
-static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept;
-
-static HRESULT LoadWindowPosition(_In_ CBaseAudioProcessor *lpAudioProc, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY);
-static HRESULT LoadWindowPosition(_In_ CBaseMonitor *lpMonitor, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY);
-static HRESULT LoadWindowPosition(_In_ CBaseLighting *lpLighting, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY);
-static HRESULT LoadWindowPositionCommon(_In_ HRESULT hRes, _In_ CTUiWindow *lpWnd, _Inout_ PanelGrid_t &sPanelGrid, _Out_ INT &iX,
-                                        _Out_ INT &iY);
-static VOID CalculateDevicesPaneTerminalSize(_In_ const CConfig &sConfig, _Out_ INT &iColumns, _Out_ INT &iRows) noexcept;
+static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW, _Out_opt_ std::string *lpstrError = nullptr) noexcept;
+static HRESULT CreateEffectPreviews() noexcept;
+static HRESULT InitializeDashboard(_In_ HINSTANCE hInstance, _In_ HWND hParent) noexcept;
+static HRESULT InitializeDashboardImpl(_In_ HINSTANCE hInstance, _In_ HWND hParent);
+static VOID ConfigurationDialogFinished() noexcept;
 
 // -----------------------------------------------------------------------------
 
-HRESULT RunStreamerRuntime(_In_ HINSTANCE hInstance) noexcept
+HRESULT RunStreamerRuntime(_In_ HINSTANCE hInstance, _In_opt_z_ LPCSTR szStartupError) noexcept
 {
     CComStart cComStart(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     CWinsockStart cWinsockStart;
@@ -277,26 +118,40 @@ HRESULT RunStreamerRuntime(_In_ HINSTANCE hInstance) noexcept
         return cWinsockStart.HResult();
     }
 
-    hRes = Initialize(hInstance);
+    // Create the dashboard before reporting startup errors or loading a configuration.
+    hRes = InitializeWebWindow(hInstance);
     if (SUCCEEDED(hRes))
     {
-        if (!GetStartupOptions().strConfigPathW.empty())
+        if (szStartupError)
         {
-            LoadConfiguration(GetStartupOptions().strConfigPathW.c_str());
-        }
-        do
-        {
-            hRes = cWndMgr.ProcessMessages(TRUE);
-            if (hRes == S_FALSE && cConfigPanel.TakeRequest() != FALSE)
+            (void)TranslateToHresult([&]()
             {
-                std::wstring strPathW;
+                cDashboardHost.ReportError(szStartupError);
+            });
+        }
+        else if (!GetStartupOptions().strConfigPathW.empty())
+        {
+            std::string strError;
 
-                if (SUCCEEDED(SelectConfigFile(STREAMER_GUID, cWndMgr.GetHwnd(), strPathW)))
+            if (FAILED(LoadConfiguration(GetStartupOptions().strConfigPathW.c_str(), &strError)))
+            {
+                (void)TranslateToHresult([&]()
                 {
-                    LoadConfiguration(strPathW.c_str());
-                }
+                    cDashboardHost.ReportError(strError.empty() ? "Unable to load configuration." : strError);
+                });
             }
-        } while (hRes == S_FALSE);
+        }
+
+        // Keep dispatching window and WebView events until the dashboard closes.
+        MSG sMessage{};
+        INT iResult;
+
+        while ((iResult = GetMessageW(&sMessage, nullptr, 0, 0)) > 0)
+        {
+            TranslateMessage(&sMessage);
+            DispatchMessageW(&sMessage);
+        }
+        hRes = iResult < 0 ? HRESULT_FROM_WIN32(GetLastError()) : S_OK;
     }
     Finalize();
     return hRes;
@@ -304,219 +159,100 @@ HRESULT RunStreamerRuntime(_In_ HINSTANCE hInstance) noexcept
 
 // -----------------------------------------------------------------------------
 
-static HRESULT Initialize(_In_ HINSTANCE hInstance) noexcept
+static HRESULT InitializeWebWindow(_In_ HINSTANCE hInstance) noexcept
 {
-    CSpectrumColorAudioProcessor cSpectrumColorPreview;
-    CBandSpectrumAudioProcessor cBandSpectrumPreview;
-    CTrebleStrobeAudioProcessor cTrebleStrobePreview;
-    CAudioAnalysisMonitor cAudioAnalysisPreview;
-    const LPCSTR *lpszEffectIds;
-    SIZE_T nEffectCount;
-    INT iEffectsColumns;
-    INT iEffectsRows;
-    INT iDevicesColumns;
-    INT iDevicesRows;
-    INT iTerminalColumns;
-    INT iTerminalRows;
-    PanelGrid_t sEffectsPanelGrid{};
-    PanelGrid_t sAudioPanelGrid{};
-    CTUiWindowManager::InitParams_t sWindowParams{};
     HRESULT hRes;
 
-    // The capture path converts every source to the continuous processing rate.
+    // Prepare the analyzer and its visualization history before starting audio capture.
     hRes = cAudioAnalyzer.Initialize(static_cast<float>(ulProcessingSampleRate));
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to initialize audio analyzer.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    // Release the time-sensitive audio resources before terminal windows are destroyed.
-    cWndMgr.OnDestroy([]() -> VOID
-    {
-        cTickThread.Stop();
-        if (cAudioSourcePanel)
-        {
-            cAudioSourcePanel->Stop();
-        }
-    });
-
-    // Size the shared terminal and create the application layout.
-    lpszEffectIds = CLightingEffectDirector::GetKnownEffectIds(nEffectCount);
-    iEffectsColumns = (std::max)(cSpectrumColorPreview.GetDefaultWidth(), cBandSpectrumPreview.GetDefaultWidth());
-    iEffectsColumns = (std::max)(iEffectsColumns, cTrebleStrobePreview.GetDefaultWidth());
-    iEffectsColumns = (std::max)(iEffectsColumns, CEffectPreviewWindow::GetFrameWidth());
-    iEffectsRows = cSpectrumColorPreview.GetDefaultHeight() + cBandSpectrumPreview.GetDefaultHeight() +
-                   cTrebleStrobePreview.GetDefaultHeight();
-    for (SIZE_T nEffect = 0; nEffect < nEffectCount; nEffect++)
-    {
-        iEffectsRows += CEffectPreviewWindow::GetFrameHeight(lpszEffectIds[nEffect]);
-    }
-
-    cWindowLayout.ConfigureEffectsTerminal(iEffectsColumns, iEffectsRows);
-    cWindowLayout.ConfigureAudioTerminal(cAudioAnalysisPreview.GetDefaultWidth(), cAudioAnalysisPreview.GetDefaultHeight());
-    cWindowLayout.ConfigureColorTerminal(CSharedManualColorControlWindow::GetFrameWidth(),
-                                         CSharedManualColorControlWindow::GetFrameHeight());
-    CalculateDevicesPaneTerminalSize(cActiveConfig, iDevicesColumns, iDevicesRows);
-    cWindowLayout.ConfigureDevicesTerminal(iDevicesColumns, iDevicesRows);
-    cWindowLayout.GetTerminalSize(iTerminalColumns, iTerminalRows);
-
-    sWindowParams.hInstance = hInstance;
-    sWindowParams.szCaptionW = L"Auto Light Streamer";
-    sWindowParams.hIcon = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR);
-    sWindowParams.hSmallIcon = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAINICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
-    sWindowParams.iCols = iTerminalColumns;
-    sWindowParams.iRows = iTerminalRows;
-    sWindowParams.bFixedSize = TRUE;
-    hRes = cWndMgr.Initialize(sWindowParams);
     if (SUCCEEDED(hRes))
     {
-        hRes = cWindowLayout.Initialize(cWndMgr);
+        hRes = cVisualizationSnapshot.InitializeHistory(cAudioAnalyzer.GetFftMagnitudeCount(), cAudioAnalyzer.GetFftMagnitudeFullScale());
     }
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create main window.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cWindowLayout.ConfigPane().AttachWindow(&cConfigPanel, 0, 0);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    hRes = TranslateToHresult([&]()
-    {
-        cAudioSourcePanel = std::make_unique<CAudioSourcePanel>(OnAudioData);
-    });
     if (SUCCEEDED(hRes))
     {
-        std::unique_ptr<CTUiFrameWindow> frame;
-
+        hRes = cWebWindow.Initialize(hInstance);
+    }
+    if (SUCCEEDED(hRes))
+    {
         hRes = TranslateToHresult([&]()
         {
-            frame = std::make_unique<CTUiFrameWindow>(cAudioSourcePanel.get());
+            cWebAudioSource = std::make_unique<CAudioSourceController>(OnAudioData);
+            cActiveState = std::make_unique<ConfiguredRuntime_t>();
         });
-        if (SUCCEEDED(hRes))
+    }
+    if (SUCCEEDED(hRes))
+    {
+        hRes = CreateSpectrumColorAudioProcessor();
+    }
+    if (SUCCEEDED(hRes))
+    {
+        hRes = CreateBandSpectrumAudioProcessor();
+    }
+    if (SUCCEEDED(hRes))
+    {
+        hRes = CreateTrebleStrobeAudioProcessor();
+    }
+    if (SUCCEEDED(hRes))
+    {
+        hRes = CreateEffectPreviews();
+    }
+
+    // Start periodic updates only after the processors and previews are ready.
+    if (SUCCEEDED(hRes))
+    {
+        hRes = cTickThread.Start([](_In_ CThread &thread) -> DWORD
         {
-            hRes = cWindowLayout.SourcePane().AttachWindow(frame.get(), 0, 0);
-            if (SUCCEEDED(hRes))
+            while (thread.CheckForAbort(10) == HRESULT_FROM_WIN32(ERROR_TIMEOUT))
             {
-                frame.release();
+                TimerTick();
             }
-        }
-    }
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create audio source panel.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    cWindowLayout.OnSourceWheel([](_In_ const CTUiWindowManager::MouseEvent_t &event)
-    {
-        if (cAudioSourcePanel)
-        {
-            cAudioSourcePanel->OnWheel(event);
-        }
-    });
-
-    // Create the built-in audio producers and their diagnostic panels.
-    hRes = CreateSpectrumColorAudioProcessor(sEffectsPanelGrid);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    hRes = CreateBandSpectrumAudioProcessor(sEffectsPanelGrid);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    hRes = CreateTrebleStrobeAudioProcessor(sEffectsPanelGrid);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    hRes = CreateAudioAnalysisMonitor(sAudioPanelGrid);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    hRes = CreateEffectPreviews(sEffectsPanelGrid);
-    if (FAILED(hRes))
-    {
-        return hRes;
-    }
-
-    // Add the shared manual-color panel after its target devices have been registered.
-    hRes = TranslateToHresult([&]()
-    {
-        cActiveState = std::make_unique<ConfiguredRuntime_t>();
-    });
-    if (SUCCEEDED(hRes))
-    {
-        hRes = PrepareManualControl(*cActiveState);
+            return 0;
+        });
     }
     if (SUCCEEDED(hRes))
     {
-        hRes = cWindowLayout.ColorPane().AttachWindow(cActiveState->cManualFrame.get(), 0, 0);
+        hRes = cWebAudioSource->Start();
+    }
+    if (SUCCEEDED(hRes))
+    {
+        hRes = InitializeDashboard(hInstance, cWebWindow.GetHwnd());
     }
     if (FAILED(hRes))
     {
+        ErrorMessageBoxW(nullptr, L"Unable to initialize the Streamer window.", L"Audio Light Streamer", hRes);
         return hRes;
     }
 
-    // Render every panel once before asynchronous audio and timer updates begin.
-    for (const std::shared_ptr<CBaseAudioProcessor> &audioProc : cAudioProcessors.All())
+    // Defer window shutdown until an outstanding native file dialog has closed.
+    hRes = TranslateToHresult([]()
     {
-        audioProc->FirstRender();
-    }
-    for (const std::unique_ptr<CBaseMonitor> &monitor : vecMonitors)
-    {
-        monitor->FirstRender();
-    }
-    for (const std::unique_ptr<CBaseLighting> &lighting : cActiveState->vecLighting)
-    {
-        lighting->FirstRender();
-    }
-    if (cActiveState->cManual)
-    {
-        cActiveState->cManual->FirstRender();
-    }
-
-    // Drive time-based fades and panel refreshes independently from audio callbacks.
-    hRes = cTickThread.Start([](_In_ CThread &thread) -> DWORD
-    {
-        while (thread.CheckForAbort(10) == HRESULT_FROM_WIN32(ERROR_TIMEOUT))
+        cWebWindow.SetCloseHandler([]()
         {
-            TimerTick();
-        }
-        return 0;
+            if (cConfigDialogThread.joinable())
+            {
+                bCloseAfterConfigDialog = TRUE;
+                SetEvent(hConfigDialogCancel);
+                return FALSE;
+            }
+            return cDashboardHost.RequestClose();
+        });
+        cWebWindow.SetConfigurationFinishedHandler(ConfigurationDialogFinished);
+        cWebWindow.SetResizeHandler([]()
+        {
+            cDashboardHost.Resize();
+        });
     });
     if (FAILED(hRes))
     {
-        ErrorMessageBoxW(nullptr, L"Unable to start tick timer.", L"Audio Light Streamer", hRes);
         return hRes;
     }
-
-    hRes = cAudioSourcePanel->Start();
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to start audio source discovery.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    cWndMgr.Show();
-    return hRes;
+    cWebWindow.Show();
+    return S_OK;
 }
 
 static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRuntime_t &sState) noexcept
 {
-    PanelGrid_t sDevicePanelGrid{};
-    INT iX, iY;
     HRESULT hRes;
 
     try
@@ -526,8 +262,9 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
         {
             CAudioLightNodeDevice *lpNodeDevice = nullptr;
             CGoveeStripDevice *lpGoveeStripDevice = nullptr;
-            BOOL bGovee = (dev.vecLighting[0].eType == CConfig::DeviceType::GoveeStrip) ? TRUE : FALSE;
+            BOOL bGovee;
 
+            bGovee = (dev.vecLighting[0].eType == CConfig::DeviceType::GoveeStrip) ? TRUE : FALSE;
             if (bGovee != FALSE)
             {
                 std::unique_ptr<CGoveeStripDevice> goveeStripDevice;
@@ -564,8 +301,8 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
                 });
                 if (SUCCEEDED(hRes))
                 {
-                    hRes = nodeDevice->SetupCommInfo(dev.strHost.c_str(), dev.strUserName.c_str(), dev.aPrivateKey, dev.strFingerprint.c_str(),
-                                                     static_cast<BYTE>(dev.vecLighting.size()));
+                    hRes = nodeDevice->SetupCommInfo(dev.strHost.c_str(), dev.strUserName.c_str(), dev.aPrivateKey,
+                                                     dev.strFingerprint.c_str(), static_cast<BYTE>(dev.vecLighting.size()));
                 }
                 if (FAILED(hRes))
                 {
@@ -586,7 +323,6 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
             for (SIZE_T nLightingIndex = 0; const CConfig::Lighting &lighting : dev.vecLighting)
             {
                 std::unique_ptr<CBaseLighting> lightingDevice;
-                std::unique_ptr<CTUiFrameWindow> frameWindow;
                 std::wstring strPanelName = dev.strName;
 
                 if (dev.vecLighting.size() > 1)
@@ -598,92 +334,92 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
                 switch (lighting.eType)
                 {
                 case CConfig::DeviceType::Rgb5050:
-                    {
-                        std::unique_ptr<CRgb5050Lighting> rgbLighting;
+                {
+                    std::unique_ptr<CRgb5050Lighting> rgbLighting;
 
-                        hRes = TranslateToHresult([&]()
-                        {
-                            rgbLighting = std::make_unique<CRgb5050Lighting>(cAudioProcessors);
-                        });
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = rgbLighting->SetupEffects(lighting.sEffects);
-                        }
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = rgbLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
-                        }
-                        lightingDevice = std::move(rgbLighting);
+                    hRes = TranslateToHresult([&]()
+                    {
+                        rgbLighting = std::make_unique<CRgb5050Lighting>(cAudioProcessors);
+                    });
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = rgbLighting->SetupEffects(lighting.sEffects);
                     }
-                    break;
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = rgbLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
+                    }
+                    lightingDevice = std::move(rgbLighting);
+                }
+                break;
 
                 case CConfig::DeviceType::Dmx:
-                    {
-                        std::unique_ptr<CDmxLighting> dmxLighting;
+                {
+                    std::unique_ptr<CDmxLighting> dmxLighting;
 
-                        hRes = TranslateToHresult([&]()
-                        {
-                            dmxLighting = std::make_unique<CDmxLighting>(cAudioProcessors);
-                        });
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = dmxLighting->SetupFixtures(lighting.vecDmxFixtures);
-                        }
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = dmxLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
-                        }
-                        lightingDevice = std::move(dmxLighting);
+                    hRes = TranslateToHresult([&]()
+                    {
+                        dmxLighting = std::make_unique<CDmxLighting>(cAudioProcessors);
+                    });
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = dmxLighting->SetupFixtures(lighting.vecDmxFixtures);
                     }
-                    break;
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = dmxLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
+                    }
+                    lightingDevice = std::move(dmxLighting);
+                }
+                break;
 
                 case CConfig::DeviceType::Ws281x:
-                    {
-                        std::unique_ptr<CWs281xLighting> wsLighting;
+                {
+                    std::unique_ptr<CWs281xLighting> wsLighting;
 
-                        hRes = TranslateToHresult([&]()
-                        {
-                            wsLighting = std::make_unique<CWs281xLighting>(cAudioProcessors);
-                        });
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = wsLighting->SetupEffects(lighting.sEffects);
-                        }
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = wsLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
-                        }
-                        lightingDevice = std::move(wsLighting);
+                    hRes = TranslateToHresult([&]()
+                    {
+                        wsLighting = std::make_unique<CWs281xLighting>(cAudioProcessors);
+                    });
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = wsLighting->SetupEffects(lighting.sEffects);
                     }
-                    break;
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = wsLighting->SetupNodeDevice(lpNodeDevice, static_cast<BYTE>(nLightingIndex));
+                    }
+                    lightingDevice = std::move(wsLighting);
+                }
+                break;
 
                 case CConfig::DeviceType::GoveeStrip:
-                    {
-                        std::unique_ptr<CGoveeStripLighting> goveeLighting;
+                {
+                    std::unique_ptr<CGoveeStripLighting> goveeLighting;
 
-                        hRes = TranslateToHresult([&]()
-                        {
-                            goveeLighting = std::make_unique<CGoveeStripLighting>(cAudioProcessors);
-                        });
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = goveeLighting->SetupSupportsRazer(lighting.bSupportsRazer);
-                        }
-                        if (SUCCEEDED(hRes) && lighting.bSupportsRazer != FALSE)
-                        {
-                            hRes = goveeLighting->SetupStripLength(lighting.nStripLength);
-                        }
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = goveeLighting->SetupEffects(lighting.sEffects);
-                        }
-                        if (SUCCEEDED(hRes))
-                        {
-                            hRes = goveeLighting->SetupGoveeStripDevice(lpGoveeStripDevice);
-                        }
-                        lightingDevice = std::move(goveeLighting);
+                    hRes = TranslateToHresult([&]()
+                    {
+                        goveeLighting = std::make_unique<CGoveeStripLighting>(cAudioProcessors);
+                    });
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = goveeLighting->SetupSupportsRazer(lighting.bSupportsRazer);
                     }
-                    break;
+                    if (SUCCEEDED(hRes) && lighting.bSupportsRazer != FALSE)
+                    {
+                        hRes = goveeLighting->SetupStripLength(lighting.nStripLength);
+                    }
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = goveeLighting->SetupEffects(lighting.sEffects);
+                    }
+                    if (SUCCEEDED(hRes))
+                    {
+                        hRes = goveeLighting->SetupGoveeStripDevice(lpGoveeStripDevice);
+                    }
+                    lightingDevice = std::move(goveeLighting);
+                }
+                break;
 
                 default:
                     hRes = E_NOTIMPL;
@@ -699,25 +435,7 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
                 {
                     hRes = TranslateToHresult([&]()
                     {
-                        frameWindow = std::make_unique<CTUiFrameWindow>(lightingDevice.get());
-                    });
-                }
-                if (SUCCEEDED(hRes))
-                {
-                    hRes = LoadWindowPosition(lightingDevice.get(), frameWindow.get(), sDevicePanelGrid, iX, iY);
-                }
-                if (SUCCEEDED(hRes))
-                {
-                    hRes = TranslateToHresult([&]()
-                    {
                         sState.vecLighting.push_back(std::move(lightingDevice));
-                    });
-                }
-                if (SUCCEEDED(hRes))
-                {
-                    hRes = TranslateToHresult([&]()
-                    {
-                        sState.vecFrames.push_back(std::move(frameWindow));
                     });
                 }
                 if (FAILED(hRes))
@@ -729,7 +447,6 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
             }
         }
 
-        sState.iContentHeight = (std::max)(1, sDevicePanelGrid.iCurrentY);
         return S_OK;
     }
     catch (const std::bad_alloc &)
@@ -744,52 +461,72 @@ static HRESULT PrepareDevices(_In_ const CConfig &sConfig, _Inout_ ConfiguredRun
 
 static VOID Finalize() noexcept
 {
-    cTickThread.Stop();
-    if (cAudioSourcePanel)
+    if (cConfigDialogThread.joinable())
     {
-        cAudioSourcePanel->Stop();
+        HANDLE hThread;
+        HRESULT hRes;
+
+        SetEvent(hConfigDialogCancel);
+        hThread = cConfigDialogThread.native_handle();
+
+        while (MsgWaitForMultipleObjects(1, &hThread, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+        {
+            MSG sMessage{};
+
+            while (PeekMessageW(&sMessage, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (sMessage.message != WM_QUIT && sMessage.message != CStreamerMainWindow::CONFIGURATION_FINISHED)
+                {
+                    TranslateMessage(&sMessage);
+                    DispatchMessageW(&sMessage);
+                }
+            }
+        }
+        hRes = TranslateToHresult([]()
+        {
+            cConfigDialogThread.join();
+        });
+        if (FAILED(hRes))
+        {
+            ErrorMessageBoxW(cWebWindow.GetHwnd(), L"Unable to finish the configuration file chooser.", L"Audio Light Streamer", hRes);
+            return;
+        }
+        CloseHandle(hConfigDialogCancel);
+        hConfigDialogCancel = nullptr;
     }
-    cWindowLayout.Finalize();
-    cWndMgr.Finalize();
-    cAudioSourcePanel.reset();
+    cTickThread.Stop();
+    cDashboardHost.Stop();
+    if (cWebAudioSource)
+    {
+        cWebAudioSource->Stop();
+    }
+    cWebWindow.Finalize();
+    cWebAudioSource.reset();
     vecEffectPreviews.clear();
     cActiveState.reset();
     ClearAppConfig(cActiveConfig);
-    vecMonitors.clear();
     cAudioProcessors.Clear();
 }
 
 static VOID TimerTick() noexcept
 {
-    cConfigPanel.TimerTick();
-    if (cAudioSourcePanel)
-    {
-        cAudioSourcePanel->TimerTick();
-    }
     for (const std::shared_ptr<CBaseAudioProcessor> &audioProc : cAudioProcessors.All())
     {
         audioProc->TimerTick();
     }
 
-    for (const std::unique_ptr<CBaseMonitor> &monitor : vecMonitors)
-    {
-        monitor->TimerTick();
-    }
+    CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
 
+    if (cActiveState)
     {
-        CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
-
-        if (cActiveState)
+        for (const std::unique_ptr<CBaseLighting> &lighting : cActiveState->vecLighting)
         {
-            for (const std::unique_ptr<CBaseLighting> &lighting : cActiveState->vecLighting)
-            {
-                lighting->TimerTick();
-            }
-            for (const std::unique_ptr<CEffectPreviewWindow> &effectPreview : vecEffectPreviews)
-            {
-                effectPreview->TimerTick();
-            }
+            lighting->TimerTick();
         }
+    }
+    for (const std::unique_ptr<CEffectPreview> &effectPreview : vecEffectPreviews)
+    {
+        effectPreview->TimerTick();
     }
 }
 
@@ -805,16 +542,14 @@ static VOID OnAudioData(_In_ const float *lpfPCM, _In_ UINT32 ulSamplesCount, _I
     sFrame.ullCaptureDevicePosition = ullDevicePosition;
     sFrame.ullCaptureQpcPosition = ullCaptureQpcPosition;
     sFrame.ullCallbackQpcPosition = static_cast<UINT64>(qpcCallback.QuadPart);
+    cVisualizationSnapshot.TryPublish(sFrame);
 
     for (const std::shared_ptr<CBaseAudioProcessor> &audioProc : cAudioProcessors.All())
     {
         audioProc->Process(sFrame);
     }
 
-    for (const std::unique_ptr<CBaseMonitor> &monitor : vecMonitors)
-    {
-        monitor->Process(sFrame);
-    }
+    cEffectBuilder.Process(sFrame, GetCurrentTimeMs());
 
     {
         CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
@@ -825,7 +560,7 @@ static VOID OnAudioData(_In_ const float *lpfPCM, _In_ UINT32 ulSamplesCount, _I
             {
                 lighting->Process(sFrame);
             }
-            for (const std::unique_ptr<CEffectPreviewWindow> &effectPreview : vecEffectPreviews)
+            for (const std::unique_ptr<CEffectPreview> &effectPreview : vecEffectPreviews)
             {
                 effectPreview->Process(sFrame, GetCurrentTimeMs());
             }
@@ -833,12 +568,10 @@ static VOID OnAudioData(_In_ const float *lpfPCM, _In_ UINT32 ulSamplesCount, _I
     }
 }
 
-static HRESULT CreateSpectrumColorAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
+static HRESULT CreateSpectrumColorAudioProcessor()
 {
     std::shared_ptr<CSpectrumColorAudioProcessor> spectrumColorAudioProc;
-    std::unique_ptr<CTUiFrameWindow> frameWindow;
     CSpectrumColorAudioProcessor::Config sSpectrumColorProcConfig;
-    INT iX, iY;
     HRESULT hRes;
 
     hRes = TranslateToHresult([&]()
@@ -855,46 +588,12 @@ static HRESULT CreateSpectrumColorAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid
     sSpectrumColorProcConfig.ulSampleRate = ulProcessingSampleRate;
     spectrumColorAudioProc->Initialize(sSpectrumColorProcConfig);
 
-    hRes = TranslateToHresult([&]()
-    {
-        frameWindow = std::make_unique<CTUiFrameWindow>(spectrumColorAudioProc.get());
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create frame window for spectrum color audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = LoadWindowPosition(spectrumColorAudioProc.get(), frameWindow.get(), sPanelGrid, iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to load window position for spectrum color audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cAudioProcessors.Add(spectrumColorAudioProc);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to add spectrum color audio processor to list.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cWindowLayout.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for spectrum color audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-    frameWindow.release();
-
-    return S_OK;
+    return cAudioProcessors.Add(spectrumColorAudioProc);
 }
 
-static HRESULT CreateBandSpectrumAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
+static HRESULT CreateBandSpectrumAudioProcessor()
 {
     std::shared_ptr<CBandSpectrumAudioProcessor> bandSpectrumAudioProc;
-    std::unique_ptr<CTUiFrameWindow> frameWindow;
-    INT iX, iY;
     HRESULT hRes;
 
     hRes = TranslateToHresult([&]()
@@ -907,47 +606,13 @@ static HRESULT CreateBandSpectrumAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
         return hRes;
     }
 
-    hRes = TranslateToHresult([&]()
-    {
-        frameWindow = std::make_unique<CTUiFrameWindow>(bandSpectrumAudioProc.get());
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create frame window for band spectrum audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = LoadWindowPosition(bandSpectrumAudioProc.get(), frameWindow.get(), sPanelGrid, iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to load window position for band spectrum audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cAudioProcessors.Add(bandSpectrumAudioProc);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to add band spectrum audio processor to list.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cWindowLayout.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for band spectrum audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-    frameWindow.release();
-
-    return S_OK;
+    return cAudioProcessors.Add(bandSpectrumAudioProc);
 }
 
-static HRESULT CreateTrebleStrobeAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
+static HRESULT CreateTrebleStrobeAudioProcessor()
 {
     std::shared_ptr<CTrebleStrobeAudioProcessor> trebleStrobeAudioProc;
-    std::unique_ptr<CTUiFrameWindow> frameWindow;
     CTrebleStrobeAudioProcessor::Config sTrebleStrobeProcConfig;
-    INT iX, iY;
     HRESULT hRes;
 
     hRes = TranslateToHresult([&]()
@@ -968,187 +633,30 @@ static HRESULT CreateTrebleStrobeAudioProcessor(_Inout_ PanelGrid_t &sPanelGrid)
         return hRes;
     }
 
-    hRes = TranslateToHresult([&]()
-    {
-        frameWindow = std::make_unique<CTUiFrameWindow>(trebleStrobeAudioProc.get());
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create frame window for treble strobe audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = LoadWindowPosition(trebleStrobeAudioProc.get(), frameWindow.get(), sPanelGrid, iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to load window position for treble strobe audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cAudioProcessors.Add(trebleStrobeAudioProc);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to add treble strobe audio processor to list.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cWindowLayout.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for treble strobe audio processor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-    frameWindow.release();
-
-    return S_OK;
+    return cAudioProcessors.Add(trebleStrobeAudioProc);
 }
 
-static HRESULT CreateAudioAnalysisMonitor(_Inout_ PanelGrid_t &sPanelGrid)
-{
-    std::unique_ptr<CAudioAnalysisMonitor> cAudioAnalysisMonitor;
-    std::unique_ptr<CTUiFrameWindow> frameWindow;
-    INT iX, iY;
-    HRESULT hRes;
-
-    hRes = TranslateToHresult([&]()
-    {
-        cAudioAnalysisMonitor = std::make_unique<CAudioAnalysisMonitor>();
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create audio analysis monitor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cAudioAnalysisMonitor->Initialize(cAudioAnalyzer.GetFftMagnitudeCount(), cAudioAnalyzer.GetFftMagnitudeFullScale(),
-                                             static_cast<float>(ulProcessingSampleRate), cAudioAnalyzer.GetSpectralHopDurationSec());
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to initialize audio analysis monitor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = TranslateToHresult([&]()
-    {
-        frameWindow = std::make_unique<CTUiFrameWindow>(cAudioAnalysisMonitor.get());
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to create frame window for audio analysis monitor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = LoadWindowPosition(cAudioAnalysisMonitor.get(), frameWindow.get(), sPanelGrid, iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to load window position for audio analysis monitor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = TranslateToHresult([&]()
-    {
-        vecMonitors.push_back(std::move(cAudioAnalysisMonitor));
-    });
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to add audio analysis monitor to list.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-
-    hRes = cWindowLayout.AudioPane().AttachWindow(frameWindow.get(), iX, iY);
-    if (FAILED(hRes))
-    {
-        ErrorMessageBoxW(nullptr, L"Unable to setup terminal console for audio analysis monitor.", L"Audio Light Streamer", hRes);
-        return hRes;
-    }
-    frameWindow.release();
-
-    return S_OK;
-}
-
-static HRESULT PrepareManualControl(_Inout_ ConfiguredRuntime_t &sState) noexcept
-{
-    std::vector<CBaseLighting *> vecSupportedDevices;
-
-    return TranslateToHresult([&]()
-    {
-        for (const std::unique_ptr<CBaseLighting> &lighting : sState.vecLighting)
-        {
-            if (lighting && lighting->SupportsManualColorActions() != FALSE)
-            {
-                vecSupportedDevices.push_back(lighting.get());
-            }
-        }
-        sState.cManual = std::make_unique<CSharedManualColorControlWindow>(vecSupportedDevices);
-        sState.cManualFrame = std::make_unique<CTUiFrameWindow>(sState.cManual.get());
-    });
-}
-
-static VOID DetachConfiguredWindows(_Inout_ ConfiguredRuntime_t &sState) noexcept
-{
-    if (sState.cManualFrame && sState.cManualFrame->IsAttached())
-    {
-        cWndMgr.DetachWindow(sState.cManualFrame.get());
-    }
-    for (const std::unique_ptr<CTUiFrameWindow> &frame : sState.vecFrames)
-    {
-        if (frame->IsAttached())
-        {
-            cWndMgr.DetachWindow(frame.get());
-        }
-    }
-}
-
-static HRESULT AttachConfiguredWindows(_Inout_ ConfiguredRuntime_t &sState) noexcept
-{
-    INT iY = 0;
-    HRESULT hRes;
-
-    hRes = cWindowLayout.DevicesPane().SetContentHeight(sState.iContentHeight);
-    for (const std::unique_ptr<CTUiFrameWindow> &frame : sState.vecFrames)
-    {
-        if (FAILED(hRes))
-        {
-            break;
-        }
-        hRes = cWindowLayout.DevicesPane().AttachWindow(frame.get(), 0, iY);
-        iY += frame->GetHeight();
-    }
-    if (SUCCEEDED(hRes))
-    {
-        hRes = cWindowLayout.ColorPane().AttachWindow(sState.cManualFrame.get(), 0, 0);
-    }
-    if (SUCCEEDED(hRes))
-    {
-        for (const std::unique_ptr<CBaseLighting> &lighting : sState.vecLighting)
-        {
-            lighting->FirstRender();
-        }
-        sState.cManual->FirstRender();
-    }
-    return hRes;
-}
-
-static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW) noexcept
+static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW, _Out_opt_ std::string *lpstrError) noexcept
 {
     CConfig cCandidateConfig;
     std::unique_ptr<ConfiguredRuntime_t> cCandidate;
     std::unique_ptr<ConfiguredRuntime_t> cPrevious;
     std::vector<std::unique_ptr<CLightingEffectDirector>> vecDirectors;
-    std::wstring strPathW;
+    std::wstring strPublishedPathW;
     const LPCSTR *lpszEffectIds;
     SIZE_T nEffectCount;
     SIZE_T nPreview = 0;
     HRESULT hRes;
 
-    hRes = ReadAppConfig(szPathW, cCandidateConfig);
+    // Prepare the replacement completely before taking the current configuration offline.
+    hRes = ReadAppConfig(szPathW, cCandidateConfig, lpstrError);
     if (FAILED(hRes))
     {
         return hRes;
     }
     hRes = TranslateToHresult([&]()
     {
-        strPathW = szPathW;
+        strPublishedPathW = szPathW;
         cCandidate = std::make_unique<ConfiguredRuntime_t>();
         vecDirectors.reserve(vecEffectPreviews.size());
     });
@@ -1156,17 +664,13 @@ static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW) noexcept
     {
         hRes = PrepareDevices(cCandidateConfig, *cCandidate);
     }
-    if (SUCCEEDED(hRes))
-    {
-        hRes = PrepareManualControl(*cCandidate);
-    }
     lpszEffectIds = CLightingEffectDirector::GetKnownEffectIds(nEffectCount);
     for (SIZE_T nEffect = 0; SUCCEEDED(hRes) && nEffect < nEffectCount; nEffect++)
     {
         std::unique_ptr<CLightingEffectDirector> cDirector;
 
-        hRes = vecEffectPreviews[nPreview++]->PrepareConfiguration(cAudioProcessors, cCandidateConfig,
-                                                                    static_cast<ULONGLONG>(nEffect + 1), cDirector);
+        hRes = vecEffectPreviews[nPreview++]->PrepareConfiguration(cAudioProcessors, cCandidateConfig, static_cast<ULONGLONG>(nEffect + 1),
+                                                                   cDirector);
         if (SUCCEEDED(hRes))
         {
             hRes = TranslateToHresult([&]()
@@ -1178,17 +682,26 @@ static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW) noexcept
     if (FAILED(hRes))
     {
         ClearAppConfig(cCandidateConfig);
-        ErrorMessageBoxW(nullptr, L"Unable to prepare configuration.", L"Audio Light Streamer", hRes);
+        if (lpstrError)
+        {
+            (void)TranslateToHresult([&]()
+            {
+                *lpstrError = "Unable to prepare configuration.";
+            });
+        }
+        else
+        {
+            ErrorMessageBoxW(nullptr, L"Unable to prepare configuration.", L"Audio Light Streamer", hRes);
+        }
         return hRes;
     }
 
-    // Remove the active group from the audio and timer paths before detaching its windows.
+    // Remove the active group from the audio and timer paths while its replacement starts.
     {
         CReaderWriterMutex::CAutoExclusiveLock lock(cConfiguredLock);
+
         cPrevious.swap(cActiveState);
     }
-    DetachConfiguredWindows(*cPrevious);
-    hRes = AttachConfiguredWindows(*cCandidate);
     if (SUCCEEDED(hRes))
     {
         for (const std::unique_ptr<CAudioLightNodeDevice> &node : cCandidate->vecNodes)
@@ -1202,38 +715,439 @@ static HRESULT LoadConfiguration(_In_z_ LPCWSTR szPathW) noexcept
     }
     if (FAILED(hRes))
     {
-        DetachConfiguredWindows(*cCandidate);
-        HRESULT hRestore = AttachConfiguredWindows(*cPrevious);
-
+        // Restore the previous configuration if any replacement node fails to start.
         {
             CReaderWriterMutex::CAutoExclusiveLock lock(cConfiguredLock);
+
             cActiveState.swap(cPrevious);
         }
         ClearAppConfig(cCandidateConfig);
-        ErrorMessageBoxW(nullptr, L"Unable to activate configuration.", L"Audio Light Streamer",
-                         FAILED(hRestore) ? hRestore : hRes);
+        if (lpstrError)
+        {
+            (void)TranslateToHresult([&]()
+            {
+                *lpstrError = "Unable to activate configuration.";
+            });
+        }
+        else
+        {
+            ErrorMessageBoxW(nullptr, L"Unable to activate configuration.", L"Audio Light Streamer", hRes);
+        }
         return hRes;
     }
 
+    // Publish the devices, previews, path, and generation as one consistent state.
     {
         CReaderWriterMutex::CAutoExclusiveLock lock(cConfiguredLock);
+
         for (SIZE_T n = 0; n < vecDirectors.size(); n++)
         {
             vecEffectPreviews[n]->ApplyConfiguration(std::move(vecDirectors[n]));
         }
         cActiveState.swap(cCandidate);
         cActiveConfig.m_vecDevices.swap(cCandidateConfig.m_vecDevices);
+        strDashboardPathW.swap(strPublishedPathW);
+        ullDashboardGeneration++;
     }
     ClearAppConfig(cCandidateConfig);
-    cConfigPanel.SetPath(std::move(strPathW));
     return S_OK;
 }
 
-static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept
+static std::string DashboardUtf8(_In_z_ LPCWSTR szTextW)
+{
+    int nLength;
+
+    if (!szTextW || !*szTextW)
+    {
+        return {};
+    }
+    nLength = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, szTextW, -1, nullptr, 0, nullptr, nullptr);
+
+    if (nLength <= 1)
+    {
+        return {};
+    }
+    std::string strText(static_cast<SIZE_T>(nLength), '\0');
+
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, szTextW, -1, strText.data(), nLength, nullptr, nullptr))
+    {
+        return {};
+    }
+    strText.pop_back();
+    return strText;
+}
+
+static std::string DashboardDeviceState()
+{
+    nlohmann::json jDevices = nlohmann::json::array();
+    BOOL bTrebleParameterized = FALSE;
+    BOOL bTrebleFound = FALSE;
+    CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
+    auto InspectTreble = [&](_In_ const CConfig::EffectSelection &sEffects)
+    {
+        for (const CConfig::EffectStack &vecStack : sEffects.vecStacks)
+        {
+            for (const CConfig::EffectReference &sEffect : vecStack)
+            {
+                if (!bTrebleFound && sEffect.strId == "treble-strobe")
+                {
+                    bTrebleFound = TRUE;
+                    bTrebleParameterized = nlohmann::json::parse(sEffect.strParametersJson).contains("color") ? TRUE : FALSE;
+                }
+            }
+        }
+    };
+    for (const CConfig::Device &sDevice : cActiveConfig.m_vecDevices)
+    {
+        for (const CConfig::Lighting &sLighting : sDevice.vecLighting)
+        {
+            InspectTreble(sLighting.sEffects);
+            for (const CConfig::DmxFixture &sFixture : sLighting.vecDmxFixtures)
+            {
+                InspectTreble(sFixture.sEffects);
+            }
+        }
+    }
+    if (cActiveState)
+    {
+        for (SIZE_T n = 0; n < cActiveState->vecLighting.size(); n++)
+        {
+            CBaseLighting *lpLighting = cActiveState->vecLighting[n].get();
+            WCHAR szStatusW[128]{};
+
+            lpLighting->GetDeviceStatus(szStatusW, _countof(szStatusW));
+            jDevices.push_back({ { "index", n },
+                                 { "name", DashboardUtf8(lpLighting->GetDeviceName()) },
+                                 { "type", lpLighting->GetType() },
+                                 { "status", DashboardUtf8(szStatusW) },
+                                 { "manual", lpLighting->SupportsManualColorActions() != FALSE } });
+        }
+    }
+    return nlohmann::json({ { "generation", std::to_string(ullDashboardGeneration) },
+                            { "configPath", DashboardUtf8(strDashboardPathW.c_str()) },
+                            { "trebleParameterized", bTrebleParameterized != FALSE },
+                            { "devices", std::move(jDevices) } })
+        .dump();
+}
+
+static HRESULT DashboardManualAction(_In_ const std::string &strGeneration, _In_ const std::vector<SIZE_T> &vecTargets,
+                                     _In_ const std::string &strAction, _In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue) noexcept
+{
+    HRESULT hResult = S_OK;
+    HRESULT hRes;
+
+    hRes = TranslateToHresult([&]()
+    {
+        CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
+
+        if (!cActiveState || strGeneration != std::to_string(ullDashboardGeneration) || vecTargets.empty())
+        {
+            throw E_INVALIDARG;
+        }
+        std::vector<BOOL> vecSeen(cActiveState->vecLighting.size(), FALSE);
+
+        for (SIZE_T nTarget : vecTargets)
+        {
+            if (nTarget >= cActiveState->vecLighting.size() || vecSeen[nTarget] ||
+                !cActiveState->vecLighting[nTarget]->SupportsManualColorActions())
+            {
+                throw E_INVALIDARG;
+            }
+            vecSeen[nTarget] = TRUE;
+        }
+        ManualColorAction_t sAction{};
+
+        if (strAction == "color")
+        {
+            sAction.eType = ManualColorActionType_t::SetFixedPaletteColor;
+            sAction.uRed = uRed;
+            sAction.uGreen = uGreen;
+            sAction.uBlue = uBlue;
+        }
+        else if (strAction == "brighter")
+        {
+            sAction.eType = ManualColorActionType_t::IncreaseBrightness;
+        }
+        else if (strAction == "darker")
+        {
+            sAction.eType = ManualColorActionType_t::DecreaseBrightness;
+        }
+        else if (strAction == "automatic")
+        {
+            sAction.eType = ManualColorActionType_t::ReturnToAutomaticMode;
+        }
+        else
+        {
+            throw E_INVALIDARG;
+        }
+        for (SIZE_T nTarget : vecTargets)
+        {
+            HRESULT hrAction;
+
+            hrAction = cActiveState->vecLighting[nTarget]->OnManualColorAction(sAction);
+
+            if (FAILED(hrAction) && SUCCEEDED(hResult))
+            {
+                hResult = hrAction;
+            }
+        }
+    });
+    return FAILED(hRes) ? hRes : hResult;
+}
+
+static HRESULT InitializeDashboard(_In_ HINSTANCE hInstance, _In_ HWND hParent) noexcept
+{
+    HRESULT hResult = E_UNEXPECTED;
+    HRESULT hRes;
+
+    // Callback wrappers may allocate while the dashboard is being registered.
+    hRes = TranslateToHresult([&]()
+    {
+        hResult = InitializeDashboardImpl(hInstance, hParent);
+    });
+    return FAILED(hRes) ? hRes : hResult;
+}
+
+static HRESULT InitializeDashboardImpl(_In_ HINSTANCE hInstance, _In_ HWND hParent)
+{
+    CAudioSourceController *lpAudioSource = cWebAudioSource.get();
+    HRESULT hRes;
+
+    if (!lpAudioSource)
+    {
+        return E_UNEXPECTED;
+    }
+
+    auto fnReportError = [](_In_ HRESULT hr)
+    {
+        ErrorMessageBoxW(nullptr, L"Unable to initialize the dashboard. Check that WebView2 is installed.", L"Audio Light Streamer", hr);
+    };
+    auto fnCreateMetadata = []()
+    {
+        return CreateEffectBuilderMetadata().dump();
+    };
+    auto fnValidateDraft = [](_In_ const std::string &strText, _Inout_ std::string &strReason) -> bool
+    {
+        try
+        {
+            CConfig::EffectSelection sSelection;
+
+            return SUCCEEDED(ValidateEffectBuilderDraft(nlohmann::json::parse(strText), sSelection, strReason));
+        }
+        catch (...)
+        {
+            strReason = "Invalid lighting JSON.";
+            return false;
+        }
+    };
+    hRes = cDashboardHost.Start(hParent, hInstance, cVisualizationSnapshot, fnReportError, lpAudioSource, fnCreateMetadata,
+                                fnValidateDraft);
+    if (FAILED(hRes))
+    {
+        return hRes;
+    }
+
+    auto fnBeginPreview = [lpAudioSource]()
+    {
+        return cEffectBuilder.BeginEmbedded(cAudioProcessors, *lpAudioSource);
+    };
+    auto fnConfigurePreview = [](_In_ const std::string &strJson, _In_ SIZE_T nSelected, _In_ BOOL bPlaylist,
+                                    _Inout_ std::string &strReason)
+    {
+        return cEffectBuilder.ConfigureEmbedded(strJson, nSelected, bPlaylist, strReason);
+    };
+    auto fnReadPreview = [](_Inout_updates_bytes_(72) BYTE *lpColors, _Inout_ std::string &strLabel, _Out_ BOOL &bActive,
+                            _Out_ BOOL &bTemporary)
+    {
+        return cEffectBuilder.GetEmbeddedPreview(lpColors, strLabel, bActive, bTemporary);
+    };
+    auto fnEndPreview = []()
+    {
+        cEffectBuilder.EndEmbedded();
+    };
+
+    cDashboardHost.SetPreviewCallbacks(fnBeginPreview, fnConfigurePreview, fnReadPreview, fnEndPreview);
+
+    auto fnConfigureSmallPreviews = [](_In_ const std::string &strJson)
+    {
+        return cEffectBuilder.ConfigureSmallPreviews(strJson);
+    };
+    auto fnReadSmallPreviews = []()
+    {
+        return cEffectBuilder.GetSmallPreviews();
+    };
+
+    cDashboardHost.SetSmallPreviewCallbacks(fnConfigureSmallPreviews, fnReadSmallPreviews);
+
+    auto fnEffectNames = []()
+    {
+        std::vector<std::string> vecNames;
+
+        vecNames.reserve(cAudioProcessors.All().size() + vecEffectPreviews.size());
+        for (const std::shared_ptr<CBaseAudioProcessor> &processor : cAudioProcessors.All())
+        {
+            vecNames.emplace_back(processor->GetType());
+        }
+        for (const std::unique_ptr<CEffectPreview> &cPreview : vecEffectPreviews)
+        {
+            vecNames.emplace_back(cPreview->GetEffectId());
+        }
+        return vecNames;
+    };
+    auto fnEffectFrames = [](_Inout_updates_bytes_(nCapacity * 72) BYTE *lpColors, _Inout_updates_(nCapacity) BYTE *lpValid,
+                                _In_ SIZE_T nCapacity) -> SIZE_T
+    {
+        CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
+        SIZE_T nCount = 0;
+
+        for (const std::shared_ptr<CBaseAudioProcessor> &processor : cAudioProcessors.All())
+        {
+            if (nCount >= nCapacity)
+            {
+                break;
+            }
+            lpValid[nCount] = processor->GetVisualization(lpColors + nCount * 72) ? 1 : 0;
+            nCount++;
+        }
+        for (const std::unique_ptr<CEffectPreview> &preview : vecEffectPreviews)
+        {
+            if (nCount >= nCapacity)
+            {
+                break;
+            }
+            lpValid[nCount] = preview->GetVisualization(lpColors + nCount * 72) ? 1 : 0;
+            nCount++;
+        }
+        return nCount;
+    };
+    cDashboardHost.SetEffectCallbacks(fnEffectNames, fnEffectFrames);
+
+    cDashboardHost.SetProcessorDetailsCallback([](_Inout_updates_(48) float *lpfValues, _Out_writes_(2) UINT32 *lpValid,
+                                                  _Inout_ UINT64 &ullSample)
+    {
+        CSpectrumColorAudioProcessor *lpSpectrum;
+        CTrebleStrobeAudioProcessor *lpTreble;
+
+        lpSpectrum = dynamic_cast<CSpectrumColorAudioProcessor *>(cAudioProcessors.FindByType("SpectrumColor"));
+        lpTreble = dynamic_cast<CTrebleStrobeAudioProcessor *>(cAudioProcessors.FindByType("TrebleStrobe"));
+
+        lpValid[0] = lpSpectrum && lpSpectrum->GetDiagnostics(lpfValues) ? 1U : 0U;
+        lpValid[1] = lpTreble && lpTreble->GetDiagnostics(lpfValues + 24, ullSample) ? 1U : 0U;
+    });
+
+    cDashboardHost.SetDeviceFramesCallback([](_Inout_updates_bytes_(nCapacity * 72) BYTE *lpColors,
+                                              _Inout_updates_(nCapacity) BYTE *lpValid, _In_ SIZE_T nCapacity) -> SIZE_T
+    {
+        CReaderWriterMutex::CAutoSharedLock lock(cConfiguredLock);
+        SIZE_T nCount;
+
+        if (!cActiveState)
+        {
+            return 0;
+        }
+        nCount = (std::min)(nCapacity, cActiveState->vecLighting.size());
+
+        for (SIZE_T n = 0; n < nCount; n++)
+        {
+            lpValid[n] = cActiveState->vecLighting[n]->GetVisualization(lpColors + n * 72) ? 1 : 0;
+        }
+        return nCount;
+    });
+
+    auto fnChooseConfiguration = [hParent]() -> std::string
+    {
+        if (cConfigDialogThread.joinable())
+        {
+            return "The configuration file chooser is already open.";
+        }
+        hConfigDialogCancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!hConfigDialogCancel)
+        {
+            return "Unable to open the configuration file chooser.";
+        }
+        try
+        {
+            cConfigDialogThread = std::thread([hParent]()
+            {
+                try
+                {
+                    hrConfigDialog = SelectConfigFile(STREAMER_GUID, hParent, strConfigDialogPathW, FALSE, hConfigDialogCancel);
+                }
+                catch (...)
+                {
+                    hrConfigDialog = E_FAIL;
+                }
+                PostMessageW(hParent, CStreamerMainWindow::CONFIGURATION_FINISHED, 0, 0);
+            });
+        }
+        catch (...)
+        {
+            CloseHandle(hConfigDialogCancel);
+            hConfigDialogCancel = nullptr;
+            return "Unable to open the configuration file chooser.";
+        }
+        return {};
+    };
+
+    cDashboardHost.SetDashboardCallbacks(DashboardDeviceState, DashboardManualAction, fnChooseConfiguration);
+
+    return S_OK;
+}
+
+static VOID ConfigurationDialogFinished() noexcept
+{
+    std::string strError;
+    HRESULT hRes;
+
+    if (!cConfigDialogThread.joinable())
+    {
+        return;
+    }
+    hRes = TranslateToHresult([]()
+    {
+        cConfigDialogThread.join();
+    });
+    if (FAILED(hRes))
+    {
+        ErrorMessageBoxW(cWebWindow.GetHwnd(), L"Unable to finish the configuration file chooser.", L"Audio Light Streamer", hRes);
+        return;
+    }
+    CloseHandle(hConfigDialogCancel);
+    hConfigDialogCancel = nullptr;
+    if (!bCloseAfterConfigDialog && SUCCEEDED(hrConfigDialog))
+    {
+        if (FAILED(LoadConfiguration(strConfigDialogPathW.c_str(), &strError)) && strError.empty())
+        {
+            hRes = TranslateToHresult([&]()
+            {
+                strError = "Unable to load configuration.";
+            });
+        }
+    }
+    else if (!bCloseAfterConfigDialog && hrConfigDialog != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+    {
+        hRes = TranslateToHresult([&]()
+        {
+            strError = "Unable to open the configuration file chooser.";
+        });
+    }
+    if (FAILED(hRes))
+    {
+        ErrorMessageBoxW(cWebWindow.GetHwnd(), L"Unable to report the configuration error.", L"Audio Light Streamer", hRes);
+    }
+    strConfigDialogPathW.clear();
+    cDashboardHost.ConfigurationFinished(strError);
+    if (bCloseAfterConfigDialog)
+    {
+        bCloseAfterConfigDialog = FALSE;
+        PostMessageW(cWebWindow.GetHwnd(), WM_CLOSE, 0, 0);
+    }
+}
+
+static HRESULT CreateEffectPreviews() noexcept
 {
     const LPCSTR *lpszEffectIds;
     SIZE_T nEffectCount;
-    INT iX, iY;
     HRESULT hRes;
 
     lpszEffectIds = CLightingEffectDirector::GetKnownEffectIds(nEffectCount);
@@ -1247,12 +1161,11 @@ static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept
     }
     for (SIZE_T nEffect = 0; nEffect < nEffectCount; nEffect++)
     {
-        std::unique_ptr<CEffectPreviewWindow> cEffectPreview;
-        std::unique_ptr<CTUiFrameWindow> frameWindow;
+        std::unique_ptr<CEffectPreview> cEffectPreview;
 
         hRes = TranslateToHresult([&]()
         {
-            cEffectPreview = std::make_unique<CEffectPreviewWindow>(lpszEffectIds[nEffect]);
+            cEffectPreview = std::make_unique<CEffectPreview>(lpszEffectIds[nEffect]);
         });
         if (FAILED(hRes))
         {
@@ -1267,26 +1180,6 @@ static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept
 
         hRes = TranslateToHresult([&]()
         {
-            frameWindow = std::make_unique<CTUiFrameWindow>(cEffectPreview.get());
-        });
-        if (FAILED(hRes))
-        {
-            return hRes;
-        }
-
-        hRes = LoadWindowPositionCommon(S_OK, frameWindow.get(), sPanelGrid, iX, iY);
-        if (SUCCEEDED(hRes))
-        {
-            hRes = cWindowLayout.EffectsPane().AttachWindow(frameWindow.get(), iX, iY);
-        }
-        if (FAILED(hRes))
-        {
-            return hRes;
-        }
-
-        frameWindow.release();
-        hRes = TranslateToHresult([&]()
-        {
             vecEffectPreviews.push_back(std::move(cEffectPreview));
         });
         if (FAILED(hRes))
@@ -1295,64 +1188,4 @@ static HRESULT CreateEffectPreviews(_Inout_ PanelGrid_t &sPanelGrid) noexcept
         }
     }
     return S_OK;
-}
-
-static HRESULT LoadWindowPosition(_In_ CBaseAudioProcessor *lpAudioProc, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY)
-{
-    UNREFERENCED_PARAMETER(lpAudioProc);
-    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
-}
-
-static HRESULT LoadWindowPosition(_In_ CBaseMonitor *lpMonitor, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY)
-{
-    UNREFERENCED_PARAMETER(lpMonitor);
-    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
-}
-
-static HRESULT LoadWindowPosition(_In_ CBaseLighting *lpLighting, _In_ CTUiWindow *lpAttachedWindow, _Inout_ PanelGrid_t &sPanelGrid,
-                                  _Out_ INT &iX, _Out_ INT &iY)
-{
-    UNREFERENCED_PARAMETER(lpLighting);
-    return LoadWindowPositionCommon(S_OK, lpAttachedWindow, sPanelGrid, iX, iY);
-}
-
-static HRESULT LoadWindowPositionCommon(_In_ HRESULT hRes, _In_ CTUiWindow *lpWnd, _Inout_ PanelGrid_t &sPanelGrid, _Out_ INT &iX,
-                                        _Out_ INT &iY)
-{
-    UNREFERENCED_PARAMETER(hRes);
-
-    iX = 0;
-    iY = sPanelGrid.iCurrentY;
-    sPanelGrid.iCurrentY += lpWnd->GetHeight();
-    return S_OK;
-}
-
-static VOID CalculateDevicesPaneTerminalSize(_In_ const CConfig &sConfig, _Out_ INT &iColumns, _Out_ INT &iRows) noexcept
-{
-    static constexpr INT DEVICE_FRAME_WIDTH = 44;
-    static constexpr INT DEVICE_FRAME_HEIGHT = 5;
-    static constexpr INT DMX_FRAME_BASE_HEIGHT = 5;
-
-    iColumns = DEVICE_FRAME_WIDTH;
-    iRows = 1;
-    for (const CConfig::Device &sDevice : sConfig.m_vecDevices)
-    {
-        for (const CConfig::Lighting &sLighting : sDevice.vecLighting)
-        {
-            INT iFrameHeight = DEVICE_FRAME_HEIGHT;
-
-            if (sLighting.eType == CConfig::DeviceType::Dmx)
-            {
-                iFrameHeight = static_cast<INT>((std::max)(SIZE_T(1), sLighting.vecDmxFixtures.size()) * 2 + DMX_FRAME_BASE_HEIGHT);
-            }
-            iColumns = (std::max)(iColumns, DEVICE_FRAME_WIDTH);
-            iRows += iFrameHeight;
-        }
-    }
-    if (iRows > 1)
-    {
-        iRows--;
-    }
 }

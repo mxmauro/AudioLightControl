@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
+  <PropertyGroup Label="Globals"><VCProjectVersion>18.0</VCProjectVersion><ProjectGuid>{AFEBF2B8-7CB5-42E5-9491-DC25A4B45372}</ProjectGuid><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup><OutDir>$(ProjectDir)..\obj\DashboardHostTests\</OutDir><IntDir>$(ProjectDir)..\obj\DashboardHostTests\intermediate\</IntDir><WebView2SdkRoot>$(ProjectDir)..\packages\Microsoft.Web.WebView2.1.0.4402.50</WebView2SdkRoot></PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile><WarningLevel>Level3</WarningLevel><LanguageStandard>stdcpp20</LanguageStandard><RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary><ExceptionHandling>Sync</ExceptionHandling><AdditionalIncludeDirectories>$(ProjectDir)..\src\Streamer;$(ProjectDir)..\src\Common;$(WebView2SdkRoot)\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <Link><SubSystem>Console</SubSystem><AdditionalLibraryDirectories>$(WebView2SdkRoot)\build\native\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>WebView2LoaderStatic.lib;version.lib;ole32.lib;user32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
+  <ItemGroup><ClCompile Include="DashboardHostTests.cpp" /><ClCompile Include="..\src\Streamer\WebView\DashboardHost.cpp" /><ClCompile Include="..\src\Streamer\WebView\VisualizationBridge.cpp" /><ClCompile Include="..\src\Streamer\Audio\AudioSourceController.cpp" /><ClCompile Include="..\src\Streamer\Audio\AudioCapture.cpp" /><ClCompile Include="..\src\Streamer\Config\ConfigFileSelector.cpp" /><ClCompile Include="..\src\Common\Utils\MessageBoxUtils.cpp" /></ItemGroup>
+  <ItemGroup><ResourceCompile Include="DashboardHostTests.rc"><AdditionalInputs>..\src\Streamer\Frontend\dist\index.html;%(AdditionalInputs)</AdditionalInputs></ResourceCompile></ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

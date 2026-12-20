@@ -10,6 +10,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Map configured fixture effects to the node's DMX universe.
 class CDmxLighting : public CBaseLighting, public IAudioLightNodeLighting
 {
 public:
@@ -32,19 +33,7 @@ public:
         return "DmxLighting";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return static_cast<INT>((std::max)(SIZE_T(1), m_vecConfigFixtures.size()) * 2 + 5);
-    }
 
 private:
     typedef struct ResolvedFixture_s {
@@ -79,7 +68,6 @@ private:
     }
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
 
-    VOID RenderUniversePreview() noexcept;
     VOID WriteFixture(_In_ const ResolvedFixture_t &sFixture, _In_ BOOL bFixed, _In_ BYTE uRed, _In_ BYTE uGreen, _In_ BYTE uBlue) noexcept;
 
 private:

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -43,13 +43,6 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <PropertyGroup>
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
-    <VcpkgRoot Condition="Exists('$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg')">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg</VcpkgRoot>
-    <VcpkgManifestRoot>$(MSBuildThisFileDirectory)..\..\</VcpkgManifestRoot>
-    <VcpkgInstalledDir>$(MSBuildThisFileDirectory)..\..\vcpkg_installed\</VcpkgInstalledDir>
-    <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
-  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <OutDir>$(ProjectDir)..\..\bin\</OutDir>
     <IntDir>$(ProjectDir)..\..\obj\$(ShortProjectName)\$(Platform)\$(Configuration)\</IntDir>
@@ -100,7 +93,6 @@
     <ClCompile Include="CommandLine.cpp" />
     <ClCompile Include="FeatureExtractor.cpp" />
     <ClCompile Include="..\Common\Utils\MathHelpers.cpp" />
-    <ClCompile Include="..\Common\Utils\WinRegistry.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Common\Audio\AudioAnalysis.h" />
@@ -111,17 +103,12 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="..\Common\Utils\Exception2HR.h" />
     <ClInclude Include="..\Common\Utils\MathHelpers.h" />
-    <ClInclude Include="..\Common\Utils\WinRegistry.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="AudioLightPreprocessor.rc" />
   </ItemGroup>
   <ItemGroup>
     <Image Include="AudioLightPreprocessor.ico" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="..\..\vcpkg-configuration.json" />
-    <None Include="..\..\vcpkg.json" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

@@ -3,10 +3,6 @@
   <ItemGroup>
     <ClCompile Include="AudioSourceTests.cpp" />
     <ClCompile Include="..\src\Streamer\Audio\AudioCapture.cpp" />
-    <ClCompile Include="..\src\Streamer\Audio\AudioSourcePanel.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiFrameWindow.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiWindow.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiWindowManager.cpp" />
-    <ClCompile Include="..\src\Common\Utils\FNV.cpp" />
+    <ClCompile Include="..\src\Streamer\Audio\AudioSourceController.cpp" />
   </ItemGroup>
 </Project>

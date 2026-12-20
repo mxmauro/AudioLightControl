@@ -1,5 +1,6 @@
 /.wails/
 /build/
+/bin/
 /not_used/
 /frontend/dist/
 /frontend/src/bindings/

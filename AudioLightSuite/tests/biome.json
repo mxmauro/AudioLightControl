@@ -1,0 +1,16 @@
+{
+    "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+    "root": false,
+    "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 140,
+        "lineEnding": "crlf"
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "single",
+            "trailingCommas": "none"
+        }
+    }
+}

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 param(
-    [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('rebuild', 'build', 'flash', 'monitor')]
+    [Parameter(Position = 0)]
+    [ValidateSet('help', 'rebuild', 'build', 'flash', 'monitor')]
     [string]$Action,
 
     [switch]$Release,
@@ -12,7 +12,6 @@ param(
 
     [switch]$NoMonitor,
 
-    [Parameter(Mandatory)]
     [ValidateSet('C3-SuperMini', 'S3-Zero')]
     [string]$Target
 )
@@ -21,9 +20,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Show-Usage {
-    Write-Host 'Usage: .\idf-build.ps1 <rebuild|build> -Target <C3-SuperMini|S3-Zero> [-Release]'
+    Write-Host 'Usage: .\idf-build.ps1 [help]'
+    Write-Host '       .\idf-build.ps1 <rebuild|build> -Target <C3-SuperMini|S3-Zero> [-Release]'
     Write-Host '       .\idf-build.ps1 flash -Target <C3-SuperMini|S3-Zero> [-Port COM#] [-Erase] [-NoMonitor] [-Release]'
     Write-Host '       .\idf-build.ps1 monitor -Target <C3-SuperMini|S3-Zero> [-Port COM#] [-Release]'
+}
+
+if (-not $Action -or $Action -eq 'help') {
+    Show-Usage
+    exit 0
+}
+
+if (-not $Target) {
+    Write-Error '-Target is required for this action.'
+    exit 1
 }
 
 function Get-EspressifSerialPort {

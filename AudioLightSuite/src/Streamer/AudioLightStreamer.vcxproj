@@ -44,11 +44,11 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
-    <VcpkgRoot Condition="Exists('$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg')">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg</VcpkgRoot>
-    <VcpkgManifestRoot>$(MSBuildThisFileDirectory)..\..\</VcpkgManifestRoot>
-    <VcpkgInstalledDir>$(MSBuildThisFileDirectory)..\..\vcpkg_installed\</VcpkgInstalledDir>
-    <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
+    <CustomBuildBeforeTargets>ResourceCompile</CustomBuildBeforeTargets>
+  </PropertyGroup>
+  <PropertyGroup>
+    <WebView2SdkRoot Condition="'$(WebView2SdkRoot)' == ''">$(MSBuildThisFileDirectory)..\..\packages\Microsoft.Web.WebView2.1.0.4402.50</WebView2SdkRoot>
+    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <OutDir>$(ProjectDir)..\..\bin\</OutDir>
@@ -68,11 +68,13 @@
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WebView2SdkRoot)\build\native\include;$(ProjectDir);$(ProjectDir)..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(WebView2SdkRoot)\build\native\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>WebView2LoaderStatic.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -86,18 +88,21 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WebView2SdkRoot)\build\native\include;$(ProjectDir);$(ProjectDir)..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(WebView2SdkRoot)\build\native\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>WebView2LoaderStatic.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\Common\TUI\TUiFrameWindow.cpp" />
-    <ClCompile Include="..\Common\TUI\TUiWindow.cpp" />
-    <ClCompile Include="..\Common\TUI\TUiWindowManager.cpp" />
-    <ClCompile Include="..\Common\Utils\FNV.cpp" />
+    <ClCompile Include="EffectBuilder\EffectBuilder.cpp" />
+    <ClCompile Include="EffectBuilder\EffectBuilderModel.cpp" />
+    <ClCompile Include="WebView\VisualizationBridge.cpp" />
+    <ClCompile Include="WebView\DashboardHost.cpp" />
+    <ClCompile Include="WebView\MainWindow.cpp" />
     <ClCompile Include="Config\AppConfig.cpp" />
     <ClCompile Include="AudioLightStreamer.cpp" />
     <ClCompile Include="Config\ConfigFileSelector.cpp" />
@@ -108,16 +113,12 @@
     <ClCompile Include="Lighting\DmxLighting.cpp" />
     <ClCompile Include="Lighting\GoveeStripLighting.cpp" />
     <ClCompile Include="Devices\GoveeStripDevice.cpp" />
-    <ClCompile Include="Effects\EffectPreviewWindow.cpp" />
-    <ClCompile Include="StreamerWindowLayout.cpp" />
+    <ClCompile Include="Effects\EffectPreview.cpp" />
     <ClCompile Include="Lighting\Rgb5050Lighting.cpp" />
     <ClCompile Include="Lighting\Ws281xLighting.cpp" />
-    <ClCompile Include="Lighting\SharedManualColorControl.cpp" />
     <ClCompile Include="StreamerRuntime.cpp" />
-    <ClCompile Include="Monitors\AudioAnalysisMonitor.cpp" />
-    <ClCompile Include="Monitors\BaseMonitor.cpp" />
     <ClCompile Include="Audio\AudioCapture.cpp" />
-    <ClCompile Include="Audio\AudioSourcePanel.cpp" />
+    <ClCompile Include="Audio\AudioSourceController.cpp" />
     <ClCompile Include="Processors\BaseAudioProcessor.cpp" />
     <ClCompile Include="Processors\BandSpectrum.cpp" />
     <ClCompile Include="Processors\SpectrumColor.cpp" />
@@ -144,19 +145,19 @@
   <ItemGroup>
     <ClCompile Include="..\Common\Utils\MathHelpers.cpp" />
     <ClCompile Include="..\Common\Utils\MessageBoxUtils.cpp" />
-    <ClCompile Include="..\Common\Utils\PersistantSettings.cpp" />
     <ClCompile Include="..\Common\Utils\RundownProtection.cpp" />
     <ClCompile Include="..\Common\Utils\Timer.cpp" />
-    <ClCompile Include="..\Common\Utils\WinRegistry.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="EffectBuilder\EffectBuilder.h" />
+    <ClInclude Include="EffectBuilder\EffectBuilderModel.h" />
+    <ClInclude Include="WebView\AudioSnapshot.h" />
+    <ClInclude Include="WebView\VisualizationBridge.h" />
+    <ClInclude Include="WebView\DashboardHost.h" />
+    <ClInclude Include="WebView\MainWindow.h" />
     <ClInclude Include="..\Common\ThirdParty\ankerl_unordered_dense\stl.h" />
     <ClInclude Include="..\Common\ThirdParty\ankerl_unordered_dense\unordered_dense.h" />
-    <ClInclude Include="..\Common\TUI\TUiFrameWindow.h" />
-    <ClInclude Include="..\Common\TUI\TUiWindow.h" />
-    <ClInclude Include="..\Common\TUI\TUiWindowManager.h" />
     <ClInclude Include="..\Common\Utils\ComStart.h" />
-    <ClInclude Include="..\Common\Utils\FNV.h" />
     <ClInclude Include="..\Common\Utils\RwMutex.h" />
     <ClInclude Include="..\Common\Utils\WinsockStart.h" />
     <ClInclude Include="Config\AppConfig.h" />
@@ -169,17 +170,13 @@
     <ClInclude Include="Lighting\DmxLighting.h" />
     <ClInclude Include="Lighting\GoveeStripLighting.h" />
     <ClInclude Include="Devices\GoveeStripDevice.h" />
-    <ClInclude Include="Effects\EffectPreviewWindow.h" />
-    <ClInclude Include="StreamerWindowLayout.h" />
+    <ClInclude Include="Effects\EffectPreview.h" />
     <ClInclude Include="Lighting\Rgb5050Lighting.h" />
     <ClInclude Include="Lighting\Ws281xLighting.h" />
-    <ClInclude Include="Lighting\SharedManualColorControl.h" />
     <ClInclude Include="StreamerRuntime.h" />
-    <ClInclude Include="Monitors\AudioAnalysisMonitor.h" />
-    <ClInclude Include="Monitors\BaseMonitor.h" />
     <ClInclude Include="Audio\AudioCapture.h" />
     <ClInclude Include="Audio\AudioResampler.h" />
-    <ClInclude Include="Audio\AudioSourcePanel.h" />
+    <ClInclude Include="Audio\AudioSourceController.h" />
     <ClInclude Include="Processors\BaseAudioProcessor.h" />
     <ClInclude Include="Processors\BandSpectrum.h" />
     <ClInclude Include="Processors\SpectrumColor.h" />
@@ -212,26 +209,42 @@
     <ClInclude Include="..\Common\Utils\MathHelpers.h" />
     <ClInclude Include="..\Common\Utils\MessageBoxUtils.h" />
     <ClInclude Include="..\Common\Utils\Mutex.h" />
-    <ClInclude Include="..\Common\Utils\PersistantSettings.h" />
     <ClInclude Include="..\Common\Utils\ReaderWriterLock.h" />
     <ClInclude Include="..\Common\Utils\RundownProtection.h" />
     <ClInclude Include="..\Common\Utils\Threads.h" />
     <ClInclude Include="..\Common\Utils\TimedEvent.h" />
     <ClInclude Include="..\Common\Utils\Timer.h" />
-    <ClInclude Include="..\Common\Utils\WinRegistry.h" />
     <ClInclude Include="..\Common\Utils\WindowsHandle.h" />
     <ClInclude Include="..\Common\Utils\WindowsEvent.h" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="AudioLightStreamer.rc" />
+    <ResourceCompile Include="AudioLightStreamer.rc">
+      <AdditionalInputs>Frontend\dist\index.html;%(AdditionalInputs)</AdditionalInputs>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="AudioLightStreamer.ico" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\..\vcpkg-configuration.json" />
-    <None Include="..\..\vcpkg.json" />
+    <StreamerFrontendSource Include="Frontend\src\**\*;Frontend\public\**\*;Frontend\index.html;Frontend\package-lock.json;Frontend\vite.config.ts;Frontend\svelte.config.js;Frontend\biome.json;Frontend\tsconfig*.json" />
+    <CustomBuild Include="Frontend\package.json">
+      <Message>Building the Streamer frontend</Message>
+      <Command>cd /d "$(ProjectDir)Frontend"
+if errorlevel 1 exit /b 1
+if not exist "node_modules\.bin\vite.cmd" (call npm ci --ignore-scripts || exit /b 1)
+call npm run build</Command>
+      <AdditionalInputs>@(StreamerFrontendSource);%(AdditionalInputs)</AdditionalInputs>
+      <Outputs>$(ProjectDir)Frontend\dist\index.html;%(Outputs)</Outputs>
+    </CustomBuild>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="..\..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets" Condition="Exists('..\..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" />
+  </ImportGroup>
+  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
+    </PropertyGroup>
+    <Error Condition="!Exists('..\..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\Microsoft.Web.WebView2.targets'))" />
+  </Target>
 </Project>

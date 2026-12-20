@@ -1,6 +1,62 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <ClCompile Include="EffectBuilder\EffectBuilder.cpp">
+      <Filter>Source Files\EffectBuilder</Filter>
+    </ClCompile>
+    <ClCompile Include="EffectBuilder\EffectBuilderModel.cpp">
+      <Filter>Source Files\EffectBuilder</Filter>
+    </ClCompile>
+    <ClInclude Include="EffectBuilder\EffectBuilderModel.h">
+      <Filter>Header Files\EffectBuilder</Filter>
+    </ClInclude>
+    <ClInclude Include="EffectBuilder\EffectBuilder.h">
+      <Filter>Header Files\EffectBuilder</Filter>
+    </ClInclude>
+    <ClInclude Include="WebView\AudioSnapshot.h">
+      <Filter>Header Files\WebView</Filter>
+    </ClInclude>
+    <ClInclude Include="WebView\VisualizationBridge.h">
+      <Filter>Header Files\WebView</Filter>
+    </ClInclude>
+    <ClCompile Include="WebView\VisualizationBridge.cpp">
+      <Filter>Source Files\WebView</Filter>
+    </ClCompile>
+    <ClCompile Include="WebView\DashboardHost.cpp">
+      <Filter>Source Files\WebView</Filter>
+    </ClCompile>
+    <ClCompile Include="WebView\MainWindow.cpp">
+      <Filter>Source Files\WebView</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\AudioSourceController.cpp">
+      <Filter>Source Files\Audio</Filter>
+    </ClCompile>
+    <ClInclude Include="Audio\AudioSourceController.h">
+      <Filter>Header Files\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="WebView\DashboardHost.h">
+      <Filter>Header Files\WebView</Filter>
+    </ClInclude>
+    <ClInclude Include="WebView\MainWindow.h">
+      <Filter>Header Files\WebView</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Frontend">
+      <UniqueIdentifier>{D1655B5E-A650-4A2F-89E5-3F87BB65B4E3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\EffectBuilder">
+      <UniqueIdentifier>{C02E6149-90B8-4D30-8677-4C3C7CB9527A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\EffectBuilder">
+      <UniqueIdentifier>{8FBE8C80-B63A-4E8B-A3D6-41E4DA2B168D}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\WebView">
+      <UniqueIdentifier>{95B2B8F1-3B44-4C90-B5C4-F26350807911}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\WebView">
+      <UniqueIdentifier>{ED3BD6EE-CB77-46CE-AF95-2A61BAA691C3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -85,15 +141,6 @@
     <Filter Include="Header Files\Common\ThirdParty\JSON">
       <UniqueIdentifier>{22CA63DC-9BEF-469A-AD29-B8D819EB4F35}</UniqueIdentifier>
     </Filter>
-    <Filter Include="VCPkg">
-      <UniqueIdentifier>{5A406A67-1FDD-41C9-AAAC-122C29848FB5}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Header Files\Common\TUI">
-      <UniqueIdentifier>{4801f563-f32a-48c2-8a3a-d5142d4f457b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\Common\TUI">
-      <UniqueIdentifier>{8395f793-301a-4c5b-b5e7-1995b8caab6a}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Header Files\Common\ThirdParty\HashMap">
       <UniqueIdentifier>{932efca9-fbec-4076-b687-96f2245d941c}</UniqueIdentifier>
     </Filter>
@@ -129,9 +176,6 @@
     <ClCompile Include="Audio\AudioCapture.cpp">
       <Filter>Source Files\Audio</Filter>
     </ClCompile>
-    <ClCompile Include="Audio\AudioSourcePanel.cpp">
-      <Filter>Source Files\Audio</Filter>
-    </ClCompile>
     <ClCompile Include="Lighting\BaseLighting.cpp">
       <Filter>Source Files\Lighting</Filter>
     </ClCompile>
@@ -150,19 +194,13 @@
     <ClCompile Include="Devices\GoveeStripDevice.cpp">
       <Filter>Source Files\Devices</Filter>
     </ClCompile>
-    <ClCompile Include="Effects\EffectPreviewWindow.cpp">
+    <ClCompile Include="Effects\EffectPreview.cpp">
       <Filter>Source Files\Effects</Filter>
-    </ClCompile>
-    <ClCompile Include="StreamerWindowLayout.cpp">
-      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Lighting\Rgb5050Lighting.cpp">
       <Filter>Source Files\Lighting</Filter>
     </ClCompile>
     <ClCompile Include="Lighting\Ws281xLighting.cpp">
-      <Filter>Source Files\Lighting</Filter>
-    </ClCompile>
-    <ClCompile Include="Lighting\SharedManualColorControl.cpp">
       <Filter>Source Files\Lighting</Filter>
     </ClCompile>
     <ClCompile Include="Processors\BaseAudioProcessor.cpp">
@@ -176,24 +214,6 @@
     </ClCompile>
     <ClCompile Include="Processors\TrebleStrobe.cpp">
       <Filter>Source Files\Processors</Filter>
-    </ClCompile>
-    <ClCompile Include="Monitors\BaseMonitor.cpp">
-      <Filter>Source Files\Monitors</Filter>
-    </ClCompile>
-    <ClCompile Include="Monitors\AudioAnalysisMonitor.cpp">
-      <Filter>Source Files\Monitors</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\TUI\TUiWindow.cpp">
-      <Filter>Source Files\Common\TUI</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\TUI\TUiFrameWindow.cpp">
-      <Filter>Source Files\Common\TUI</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\Utils\FNV.cpp">
-      <Filter>Source Files\Common\Utils</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\TUI\TUiWindowManager.cpp">
-      <Filter>Source Files\Common\TUI</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -241,16 +261,10 @@
     <ClCompile Include="..\Common\Utils\MessageBoxUtils.cpp">
       <Filter>Source Files\Common\Utils</Filter>
     </ClCompile>
-    <ClCompile Include="..\Common\Utils\PersistantSettings.cpp">
-      <Filter>Source Files\Common\Utils</Filter>
-    </ClCompile>
     <ClCompile Include="..\Common\Utils\RundownProtection.cpp">
       <Filter>Source Files\Common\Utils</Filter>
     </ClCompile>
     <ClCompile Include="..\Common\Utils\Timer.cpp">
-      <Filter>Source Files\Common\Utils</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\Utils\WinRegistry.cpp">
       <Filter>Source Files\Common\Utils</Filter>
     </ClCompile>
   </ItemGroup>
@@ -271,9 +285,6 @@
       <Filter>Header Files\Audio</Filter>
     </ClInclude>
     <ClInclude Include="Audio\AudioResampler.h">
-      <Filter>Header Files\Audio</Filter>
-    </ClInclude>
-    <ClInclude Include="Audio\AudioSourcePanel.h">
       <Filter>Header Files\Audio</Filter>
     </ClInclude>
     <ClInclude Include="resource.h">
@@ -300,19 +311,13 @@
     <ClInclude Include="Devices\GoveeStripDevice.h">
       <Filter>Header Files\Devices</Filter>
     </ClInclude>
-    <ClInclude Include="Effects\EffectPreviewWindow.h">
+    <ClInclude Include="Effects\EffectPreview.h">
       <Filter>Header Files\Effects</Filter>
-    </ClInclude>
-    <ClInclude Include="StreamerWindowLayout.h">
-      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Lighting\Rgb5050Lighting.h">
       <Filter>Header Files\Lighting</Filter>
     </ClInclude>
     <ClInclude Include="Lighting\Ws281xLighting.h">
-      <Filter>Header Files\Lighting</Filter>
-    </ClInclude>
-    <ClInclude Include="Lighting\SharedManualColorControl.h">
       <Filter>Header Files\Lighting</Filter>
     </ClInclude>
     <ClInclude Include="Processors\BaseAudioProcessor.h">
@@ -327,26 +332,8 @@
     <ClInclude Include="Processors\TrebleStrobe.h">
       <Filter>Header Files\Processors</Filter>
     </ClInclude>
-    <ClInclude Include="Monitors\BaseMonitor.h">
-      <Filter>Header Files\Monitors</Filter>
-    </ClInclude>
-    <ClInclude Include="Monitors\AudioAnalysisMonitor.h">
-      <Filter>Header Files\Monitors</Filter>
-    </ClInclude>
     <ClInclude Include="..\Common\Utils\WinsockStart.h">
       <Filter>Header Files\Common\Utils</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Common\TUI\TUiWindow.h">
-      <Filter>Header Files\Common\TUI</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Common\TUI\TUiFrameWindow.h">
-      <Filter>Header Files\Common\TUI</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Common\Utils\FNV.h">
-      <Filter>Header Files\Common\Utils</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Common\TUI\TUiWindowManager.h">
-      <Filter>Header Files\Common\TUI</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\ThirdParty\ankerl_unordered_dense\stl.h">
       <Filter>Header Files\Common\ThirdParty\HashMap</Filter>
@@ -417,9 +404,6 @@
     <ClInclude Include="..\Common\Utils\Mutex.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
-    <ClInclude Include="..\Common\Utils\PersistantSettings.h">
-      <Filter>Header Files\Common\Utils</Filter>
-    </ClInclude>
     <ClInclude Include="..\Common\Utils\ReaderWriterLock.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
@@ -435,15 +419,17 @@
     <ClInclude Include="..\Common\Utils\Timer.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
-    <ClInclude Include="..\Common\Utils\WinRegistry.h">
-      <Filter>Header Files\Common\Utils</Filter>
-    </ClInclude>
     <ClInclude Include="..\Common\Utils\WindowsHandle.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\Utils\WindowsEvent.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="Frontend\package.json">
+      <Filter>Frontend</Filter>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="AudioLightStreamer.rc">
@@ -454,13 +440,5 @@
     <Image Include="AudioLightStreamer.ico">
       <Filter>Resource Files</Filter>
     </Image>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="..\..\vcpkg.json">
-      <Filter>VCPkg</Filter>
-    </None>
-    <None Include="..\..\vcpkg-configuration.json">
-      <Filter>VCPkg</Filter>
-    </None>
   </ItemGroup>
 </Project>

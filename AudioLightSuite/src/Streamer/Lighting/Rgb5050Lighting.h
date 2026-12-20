@@ -9,6 +9,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Drive the node's uniform RGB output while retaining manual color control.
 class CRgb5050Lighting : public CBaseLighting, public IAudioLightNodeLighting
 {
 public:
@@ -28,19 +29,8 @@ public:
         return "Rgb5050Lighting";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return DEVICE_FRAME_HEIGHT;
-    }
+    BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) noexcept final;
 
     HRESULT ValidateNodeLightingConfiguration(_In_ const CAudioLightNodeClient::LightingOutput_t &sLighting,
                                               _Out_writes_z_(nReasonLen) LPWSTR szReasonW, _In_ SIZE_T nReasonLen) noexcept final;

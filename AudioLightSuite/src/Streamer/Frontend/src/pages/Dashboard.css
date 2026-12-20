@@ -1,0 +1,289 @@
+.dashboard {
+	height: 100vh;
+	background: var(--color-surface-950);
+	color: var(--color-surface-50);
+	font:
+		12px "Segoe UI",
+		sans-serif;
+}
+.dashboard h2 svg {
+	color: var(--color-primary-400);
+}
+.dashboard .columns {
+	display: grid;
+	height: 100vh;
+	grid-template-columns: minmax(220px, 1fr) minmax(400px, 2fr) minmax(220px, 1fr);
+	gap: 8px;
+	padding: 8px;
+}
+.dashboard section {
+	overflow: auto;
+	padding: 9px;
+	background: var(--color-surface-900);
+	border: 1px solid var(--color-surface-700);
+	border-radius: 6px;
+}
+.dashboard .effects-panel {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	gap: 8px;
+}
+.dashboard .center-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+}
+.dashboard .analysis-panel {
+	flex: 1;
+	min-height: 0;
+}
+.dashboard .audio-status {
+	padding: 8px 2px;
+}
+.dashboard .devices-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	overflow: hidden;
+}
+.dashboard .device-list {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.dashboard .configuration-button {
+	margin-top: auto;
+	flex-shrink: 0;
+}
+.dashboard .configuration-path {
+	display: flex;
+	min-width: 0;
+	white-space: nowrap;
+}
+.dashboard .manual-panel {
+	flex-shrink: 0;
+}
+.dashboard .manual-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.dashboard .manual-palette {
+	display: grid;
+	grid-template-columns: repeat(8, minmax(0, 1fr));
+	gap: 4px;
+	margin-bottom: 8px;
+}
+.dashboard .manual-palette button {
+	min-width: 0;
+	height: 20px;
+	border: 1px solid var(--color-surface-500);
+	border-radius: 3px;
+}
+.dashboard .manual-actions button {
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	background: var(--color-surface-800);
+	color: var(--color-surface-50);
+	padding: 5px 8px;
+	font-size: 11px;
+}
+.dashboard .manual-slider {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1;
+	min-width: 180px;
+}
+.dashboard .manual-slider .manual-range {
+	flex: 1;
+	min-width: 60px;
+}
+.dashboard .manual-value {
+	min-width: 35px;
+	text-align: right;
+}
+.dashboard .manual-advanced {
+	margin-top: 8px;
+}
+.dashboard .manual-advanced summary {
+	cursor: pointer;
+	color: var(--color-surface-300);
+}
+.dashboard .manual-advanced .manual-slider {
+	margin-top: 6px;
+}
+.dashboard .device {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--color-surface-700);
+}
+.dashboard .device input[type="checkbox"] {
+	width: 15px;
+	height: 15px;
+	vertical-align: middle;
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	background-color: var(--color-surface-800);
+	color: var(--color-primary-400);
+}
+.dashboard .device input[type="checkbox"]:checked {
+	border-color: var(--color-primary-500);
+	background-color: color-mix(in srgb, var(--color-primary-500) 28%, var(--color-surface-800));
+}
+.dashboard .device input[type="checkbox"]:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+.dashboard .device span {
+	padding-left: 20px;
+	color: var(--color-surface-400);
+}
+.dashboard .device-preview {
+	height: 15px;
+	margin-left: 20px;
+	border: 1px solid var(--color-surface-600);
+	border-radius: 3px;
+}
+.dashboard h2 {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--color-surface-300);
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+}
+.dashboard .analysis-panel h2,
+.dashboard .manual-panel h2 {
+	margin-bottom: 9px;
+}
+.dashboard p {
+	color: var(--color-surface-400);
+}
+.dashboard .source-list {
+	width: 100%;
+	max-height: 160px;
+	padding: 4px;
+	overflow-y: auto;
+	background: var(--color-surface-800);
+	border: 1px solid var(--color-surface-700);
+	border-radius: 6px;
+}
+.dashboard .source-option {
+	display: block;
+	position: relative;
+	cursor: pointer;
+}
+.dashboard .source-option input {
+	position: absolute;
+	opacity: 0;
+}
+.dashboard .source-option span {
+	display: block;
+	padding: 5px 9px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--color-surface-100);
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		color 120ms ease;
+}
+.dashboard .source-option:hover span {
+	background: var(--color-surface-700);
+	border-color: var(--color-surface-500);
+}
+.dashboard .source-option input:checked + span {
+	background: color-mix(in srgb, var(--color-primary-500) 28%, var(--color-surface-800));
+	border-color: var(--color-primary-400);
+	color: var(--color-primary-100);
+}
+.dashboard .source-option input:focus-visible + span {
+	outline: 2px solid var(--color-primary-400);
+	outline-offset: -2px;
+}
+.dashboard .builder-button,
+.modal.modal button {
+	background: var(--color-surface-800);
+	border: 1px solid var(--color-surface-600);
+	border-radius: 4px;
+	color: var(--color-surface-50);
+	padding: 5px 8px;
+	font-size: 11px;
+}
+.modal-backdrop {
+	position: absolute;
+	inset: 0;
+	z-index: 20;
+	display: grid;
+	place-items: center;
+	background: #000a;
+}
+.modal {
+	width: 320px;
+	border: 1px solid var(--color-surface-500);
+	border-radius: 6px;
+	background: var(--color-surface-800);
+	padding: 16px;
+}
+.modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.modal strong {
+	font-size: 14px;
+}
+.modal p {
+	margin: 8px 0 12px;
+	font-size: 12px;
+	color: var(--color-surface-200);
+}
+.modal .modal-actions button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+}
+.dashboard button:not(:disabled),
+.modal button:not(:disabled),
+.dashboard input:not(:disabled) {
+	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		filter 120ms ease;
+}
+.dashboard button:not(:disabled):hover,
+.modal button:not(:disabled):hover {
+	background-color: var(--color-surface-700);
+	border-color: var(--color-primary-500);
+}
+.dashboard button:not(:disabled):active,
+.modal button:not(:disabled):active {
+	filter: brightness(0.8);
+}
+.dashboard .manual-palette button:disabled,
+.dashboard .manual-actions button:disabled {
+	opacity: 0.4;
+}
+.dashboard .manual-palette button:not(:disabled):hover {
+	filter: brightness(1.2);
+	border-color: var(--color-primary-100);
+}
+.dashboard .manual-palette button:not(:disabled):active {
+	filter: brightness(0.8);
+}
+.dashboard input:not(:disabled):hover {
+	border-color: var(--color-primary-500);
+}
+.dashboard .device label:hover {
+	color: var(--color-primary-100);
+	cursor: pointer;
+}

@@ -8,6 +8,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Balance COM initialization on the thread that owns this guard.
 class CComStart
 {
 public:

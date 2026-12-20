@@ -12,6 +12,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own WinHTTP request and WebSocket state for the communication client.
 class CHttpClient
 {
 public:

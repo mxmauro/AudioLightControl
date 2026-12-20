@@ -17,7 +17,8 @@ class CAudioCapture
 public:
     // Callbacks receive mono samples at 48 kHz, with a variable block size.
     typedef std::function<VOID(_In_ const float * /*lpfPCM*/, _In_ UINT32 /*ulSamplesCount*/, _In_ UINT64 /*ullDevicePosition*/,
-                               _In_ UINT64 /*ullCaptureQpcPosition*/)> AudioDataCallback;
+                               _In_ UINT64 /*ullCaptureQpcPosition*/)>
+        AudioDataCallback;
     typedef std::function<VOID(_In_ HRESULT /*hRes*/)> ErrorCallback;
 
     typedef struct Config_s {
@@ -64,7 +65,7 @@ public:
 private:
     VOID ThreadProc() noexcept;
     VOID ConvertFrameData(_In_ LPBYTE lpData, _In_ UINT32 ulFramesCount) noexcept;
-    VOID DeliverFrameData(_In_reads_(ulFramesCount) const float *lpfFrames, _In_ UINT32 ulFramesCount, _In_ UINT64 ullDevicePosition,
+    HRESULT DeliverFrameData(_In_reads_(ulFramesCount) const float *lpfFrames, _In_ UINT32 ulFramesCount, _In_ UINT64 ullDevicePosition,
                           _In_ UINT64 ullCaptureQpcPosition) noexcept;
 
 private:

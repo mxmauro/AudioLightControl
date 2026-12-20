@@ -5,9 +5,12 @@
 #include <functional>
 #include <thread>
 #include <system_error>
+#include <type_traits>
+#include <utility>
 
 // -----------------------------------------------------------------------------
 
+// Signal cooperative shutdown and join the worker before releasing its resources.
 class CThread
 {
 public:
@@ -24,6 +27,24 @@ public:
     CThread &operator=(_In_ const CThread &) = delete;
     CThread &operator=(_Inout_ CThread &&) = delete;
 
+    template <class F>
+        requires (!std::is_same_v<std::remove_cvref_t<F>, ThreadRoutine>)
+    HRESULT Start(F &&cThreadRoutine) noexcept
+    {
+        try
+        {
+            return Start(ThreadRoutine(std::forward<F>(cThreadRoutine)));
+        }
+        catch (const std::bad_alloc &)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_UNEXPECTED;
+        }
+    }
+
     HRESULT Start(_In_ ThreadRoutine cThreadRoutine) noexcept
     {
         HRESULT hRes;
@@ -33,6 +54,10 @@ public:
             return E_INVALIDARG;
         }
         Stop();
+        if (m_thread.joinable())
+        {
+            return E_UNEXPECTED;
+        }
 
         m_hThreadExitEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!m_hThreadExitEvent)
@@ -45,12 +70,11 @@ public:
         try
         {
             cThreadRoutine = std::move(cThreadRoutine);
-            m_thread = std::thread(
-                [this, cThreadRoutine]()
-                {
-                    cThreadRoutine(*this);
-                    ::SetEvent(m_hThreadExitEvent);
-                });
+            m_thread = std::thread([this, cThreadRoutine]()
+            {
+                cThreadRoutine(*this);
+                ::SetEvent(m_hThreadExitEvent);
+            });
         }
         catch (const std::system_error &ex)
         {
@@ -72,7 +96,15 @@ public:
         if (m_thread.joinable())
         {
             ::SetEvent(m_hThreadExitEvent);
-            m_thread.join();
+            try
+            {
+                m_thread.join();
+            }
+            catch (const std::system_error &)
+            {
+                // Keep the joinable thread and event intact so another thread can retry.
+                return;
+            }
         }
         if (m_hThreadExitEvent)
         {

@@ -6,7 +6,7 @@ Implement a reusable **Effect Director** that automatically selects, schedules, 
 **First step for Codex:** inspect the existing repository, its configuration schema, effect interface, audio processor, renderer, device routing, and tests. Adapt this specification to existing conventions; do not introduce parallel architectures or rename existing effect IDs unnecessarily. Present an implementation plan before substantial refactoring.
 
 ## Constraints and principles
-- Preserve existing single-effect configurations and behavior; rotation is opt-in.
+- Preserve existing single-effect configurations and behavior; multiple stacks rotate automatically.
 - Each device has its own allowed effects, current effect, effect state, director state, and transition state.
 - Share music analysis and musical timing across devices. Never infer beat confidence from instantaneous amplitude alone.
 - Director is independent of physical output type. Analog 5050 produces **one RGB color for the whole strip**; WS2815 produces an RGB array; DMX can be supported later through the existing fixture renderer.
@@ -30,17 +30,16 @@ effects:
   - rhythm-gate
 
 rotation:
-  enabled: true
   minDuration: 20s
   maxDuration: 90s
 ```
 
 Configuration contract:
 - `effects`: nonempty ordered allowlist of compatible effect IDs; one entry means no rotation is needed.
-- `rotation.enabled`: defaults to false to preserve backward compatibility.
+- Multiple stacks rotate automatically using the configured duration limits.
 - `minDuration`: earliest eligible switch time, measured since last completed transition.
 - `maxDuration`: deadline for beginning a switch; require `maxDuration >= minDuration` and both positive.
-- If both legacy `effect` and new `effects` are supported, define precedence explicitly: when rotation is enabled, `effects` is the allowlist and the legacy `effect` may be used as initial effect only if included; otherwise reject invalid combinations. When rotation is disabled, retain legacy behavior.
+- The legacy `effect` field is rejected; use `effects` for a stack or playlist.
 - Avoid exposing musical scoring, trigger weights, transition policies, or effect metadata in the device configuration in v1.
 
 ## Runtime components

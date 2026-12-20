@@ -9,6 +9,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Render uniform or per-pixel effects through a Govee strip endpoint.
 class CGoveeStripLighting : public CBaseLighting
 {
 public:
@@ -33,7 +34,6 @@ public:
         return "GoveeStripLighting";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
 
     BOOL SupportsManualColorActions() const noexcept final
@@ -41,16 +41,6 @@ public:
         return TRUE;
     }
     HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept final;
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return DEVICE_FRAME_HEIGHT;
-    }
 
 private:
     typedef enum class OutputMode_e {
@@ -89,8 +79,7 @@ private:
     CLightingEffectDirector m_cEffectDirector;
 
     CMutex m_cManualColorMutex;
-    struct
-    {
+    struct {
         BOOL bFixedIsActive{ FALSE };
         BYTE uRed{ 0 };
         BYTE uGreen{ 0 };

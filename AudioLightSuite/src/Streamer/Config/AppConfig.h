@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include "ThirdParty\nlohmann_json\json.hpp"
 #include "Crypto\P256.h"
 
 // -----------------------------------------------------------------------------
@@ -27,7 +28,6 @@ public:
 
     typedef struct EffectSelection_s {
         std::vector<EffectStack> vecStacks;
-        BOOL bRotationEnabled{ FALSE };
         UINT32 ulMinDurationMs{ 0 };
         UINT32 ulMaxDurationMs{ 0 };
     } EffectSelection;
@@ -65,7 +65,10 @@ public:
 // -----------------------------------------------------------------------------
 
 // On failure, cConfig is unchanged. Clear it with ClearAppConfig when no longer needed.
-HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig);
+HRESULT ReadAppConfig(_In_z_ LPCWSTR szFilePathW, _Inout_ CConfig &cConfig, _Out_opt_ std::string *lpstrError = nullptr);
 
 VOID ClearAppConfig(_Inout_ CConfig &cConfig) noexcept;
 
+// Validates the same effect and rotation syntax used by configuration loading.
+HRESULT ParseLightingEffects(_In_ const nlohmann::json &jLighting, _Out_ CConfig::EffectSelection &sEffects,
+                             _Out_ std::string &strReason) noexcept;

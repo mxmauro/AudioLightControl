@@ -53,8 +53,9 @@ VOID CNodeLightingSubscription::Reset() noexcept
 
 static VOID WaitForConnectingStatusDisplay(_In_ HANDLE hExitEvent, _In_ ULONGLONG ullConnectionAttemptStartedMs) noexcept
 {
-    ULONGLONG ullElapsedMs = GetCurrentTimeMs() - ullConnectionAttemptStartedMs;
+    ULONGLONG ullElapsedMs;
 
+    ullElapsedMs = GetCurrentTimeMs() - ullConnectionAttemptStartedMs;
     if (ullElapsedMs < MIN_CONNECTING_STATUS_DURATION_MS)
     {
         ::WaitForSingleObject(hExitEvent, static_cast<DWORD>(MIN_CONNECTING_STATUS_DURATION_MS - ullElapsedMs));
@@ -63,7 +64,7 @@ static VOID WaitForConnectingStatusDisplay(_In_ HANDLE hExitEvent, _In_ ULONGLON
 
 // -----------------------------------------------------------------------------
 
-CAudioLightNodeDevice::CAudioLightNodeDevice() noexcept
+CAudioLightNodeDevice::CAudioLightNodeDevice()
 {
     m_sIot.cClient.Client().OnClose([this](_In_ USHORT nCode, _In_opt_z_ LPCSTR szReasonA, _In_ HRESULT hrInternalReason)
     {
@@ -176,11 +177,10 @@ VOID CAudioLightNodeDevice::Unsubscribe(_In_ SIZE_T nSubscriptionId) noexcept
 {
     CMutex::CAutoLock lock(m_cSubscribersMutex);
 
-    auto it = std::find_if(m_vecSubscribers.begin(), m_vecSubscribers.end(),
-                           [nSubscriptionId](_In_ const Subscriber_t &sSubscriber)
-                           {
-                               return sSubscriber.nId == nSubscriptionId;
-                           });
+    auto it = std::find_if(m_vecSubscribers.begin(), m_vecSubscribers.end(), [nSubscriptionId](_In_ const Subscriber_t &sSubscriber)
+    {
+        return sSubscriber.nId == nSubscriptionId;
+    });
     if (it != m_vecSubscribers.end())
     {
         m_vecSubscribers.erase(it);
@@ -189,7 +189,9 @@ VOID CAudioLightNodeDevice::Unsubscribe(_In_ SIZE_T nSubscriptionId) noexcept
 
 HRESULT CAudioLightNodeDevice::Init() noexcept
 {
-    HRESULT hRes = m_sIot.cClientClosedEvent.Create(TRUE);
+    HRESULT hRes;
+
+    hRes = m_sIot.cClientClosedEvent.Create(TRUE);
 
     if (SUCCEEDED(hRes))
     {
@@ -332,11 +334,12 @@ VOID CAudioLightNodeDevice::IotThreadProc() noexcept
         ullConnectionAttemptStartedMs = GetCurrentTimeMs();
         NotifyConnectionState(FALSE, S_OK);
         hRes = m_sIot.cClient.Connect(m_sIot.szHostNameW, m_sIot.szUserNameA, m_sIot.aRawPrivateKey, 10000, hEvents[0],
-                                     [this](_In_ const CIotCommClient::DeviceFingerprintInfo_t &sInfo, _In_ HANDLE) -> HRESULT
-                                     {
-                                         return !m_sIot.szFingerprintW[0] || _wcsicmp(sInfo.szFingerprintW, m_sIot.szFingerprintW) == 0
-                                                    ? S_OK : HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
-                                     });
+                                      [this](_In_ const CIotCommClient::DeviceFingerprintInfo_t &sInfo, _In_ HANDLE) -> HRESULT
+        {
+            return !m_sIot.szFingerprintW[0] || _wcsicmp(sInfo.szFingerprintW, m_sIot.szFingerprintW) == 0
+                       ? S_OK
+                       : HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+        });
         if (FAILED(hRes))
         {
             WaitForConnectingStatusDisplay(hEvents[0], ullConnectionAttemptStartedMs);

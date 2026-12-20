@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Block new users during teardown and wait for existing acquisitions to finish.
 VOID RundownProt_Initialize(_Inout_ _Interlocked_operand_ LONG volatile *m_lpnValue);
 BOOL RundownProt_Acquire(_Inout_ _Interlocked_operand_ LONG volatile *m_lpnValue);
 VOID RundownProt_Release(_Inout_ _Interlocked_operand_ LONG volatile *m_lpnValue);

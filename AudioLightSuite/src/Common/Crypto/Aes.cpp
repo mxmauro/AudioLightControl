@@ -80,7 +80,7 @@ HRESULT CAes::SetKey(_In_reads_bytes_(nKeyLen) LPCVOID lpKey, _In_ SIZE_T nKeyLe
         m_hKey = nullptr;
     }
 
-    // Create symmetric key
+    // Keep the imported key in the GCM provider for authenticated encryption.
     nNtStatus = ::BCryptGenerateSymmetricKey(BCRYPT_AES_GCM_ALG_HANDLE, &m_hKey, nullptr, 0,
                                              reinterpret_cast<PUCHAR>(const_cast<LPVOID>(lpKey)), static_cast<ULONG>(nKeyLen), 0);
     if (nNtStatus < 0)
@@ -118,7 +118,7 @@ HRESULT CAes::Encrypt(_In_reads_bytes_opt_(nPlainTextLen) LPCVOID lpPlainText, _
         return E_NOT_SET;
     }
 
-    // Encrypt
+    // Bind the nonce, optional additional data, and trailing authentication tag to this operation.
     BCRYPT_INIT_AUTH_MODE_INFO(sAuthInfo);
     sAuthInfo.pbNonce = reinterpret_cast<PUCHAR>(const_cast<LPVOID>(lpIV));
     sAuthInfo.cbNonce = static_cast<ULONG>(nIVLen);

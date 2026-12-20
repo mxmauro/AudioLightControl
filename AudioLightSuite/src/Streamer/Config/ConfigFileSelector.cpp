@@ -12,6 +12,7 @@
 
 static BOOL CenterDialogOnOwner(_In_ HWND hDialog, _In_opt_ HWND hOwner) noexcept;
 static VOID CALLBACK CenterDialogTimer(_In_ HWND hDialog, _In_ UINT uMessage, _In_ UINT_PTR uTimerId, _In_ DWORD dwTime) noexcept;
+static VOID CALLBACK CancelDialogTimer(_In_ HWND hDialog, _In_ UINT uMessage, _In_ UINT_PTR uTimerId, _In_ DWORD dwTime) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -19,47 +20,34 @@ class CFileDialogEvents final
     : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileDialogEvents>
 {
 public:
-    explicit CFileDialogEvents(_In_opt_ HWND hOwner) noexcept : m_hOwner(hOwner)
+    explicit CFileDialogEvents(_In_opt_ HWND hOwner, _In_opt_ HANDLE hCancel) noexcept : m_hOwner(hOwner), m_hCancel(hCancel)
     {
     }
 
-    HRESULT STDMETHODCALLTYPE OnFileOk(_In_ IFileDialog *) override
-    {
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE OnFolderChanging(_In_ IFileDialog *, _In_ IShellItem *) override
-    {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnFileOk(_In_ IFileDialog *) override;
+    HRESULT STDMETHODCALLTYPE OnFolderChanging(_In_ IFileDialog *, _In_ IShellItem *) override;
     HRESULT STDMETHODCALLTYPE OnFolderChange(_In_opt_ IFileDialog *lpDialog) override;
-    HRESULT STDMETHODCALLTYPE OnSelectionChange(_In_ IFileDialog *) override
-    {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnSelectionChange(_In_ IFileDialog *) override;
     HRESULT STDMETHODCALLTYPE OnShareViolation(_In_ IFileDialog *, _In_ IShellItem *,
-                                                _Out_ FDE_SHAREVIOLATION_RESPONSE *lpResponse) override
-    {
-        *lpResponse = FDESVR_DEFAULT;
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE OnTypeChange(_In_ IFileDialog *) override
-    {
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE OnOverwrite(_In_ IFileDialog *, _In_ IShellItem *, _Out_ FDE_OVERWRITE_RESPONSE *lpResponse) override
-    {
-        *lpResponse = FDEOR_DEFAULT;
-        return S_OK;
-    }
+                                               _Out_ FDE_SHAREVIOLATION_RESPONSE *lpResponse) override;
+    HRESULT STDMETHODCALLTYPE OnTypeChange(_In_ IFileDialog *) override;
+    HRESULT STDMETHODCALLTYPE OnOverwrite(_In_ IFileDialog *, _In_ IShellItem *, _Out_ FDE_OVERWRITE_RESPONSE *lpResponse) override;
+
+    VOID CheckCancellation() noexcept;
+    VOID StopCancellationTimer() noexcept;
 
 private:
     HWND m_hOwner{ nullptr };
+    HWND m_hDialog{ nullptr };
+    HANDLE m_hCancel{ nullptr };
+    IFileDialog *m_lpDialog{ nullptr };
     BOOL m_bCentered{ FALSE };
 };
 
 // -----------------------------------------------------------------------------
 
-HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ std::wstring &strPathW)
+HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ std::wstring &strPathW, _In_ BOOL bShowErrors,
+                         _In_opt_ HANDLE hCancel)
 {
     CComStart cComStart(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     static const COMDLG_FILTERSPEC aFileTypes[] = { { L"Audio Light configuration (*.conf.json)", L"*.conf.json" } };
@@ -74,7 +62,10 @@ HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ st
     strPathW.clear();
     if (!cComStart.Succeeded())
     {
-        ErrorMessageBoxW(nullptr, L"Unable to initialize COM.", L"Audio Light Streamer", cComStart.HResult());
+        if (bShowErrors)
+        {
+            ErrorMessageBoxW(nullptr, L"Unable to initialize COM.", L"Audio Light Streamer", cComStart.HResult());
+        }
         return cComStart.HResult();
     }
 
@@ -86,7 +77,7 @@ HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ st
     }
     if (SUCCEEDED(hRes))
     {
-        cDialogEvents = Microsoft::WRL::Make<CFileDialogEvents>(hOwner);
+        cDialogEvents = Microsoft::WRL::Make<CFileDialogEvents>(hOwner, hCancel);
         hRes = cDialogEvents ? cDialog->Advise(cDialogEvents.Get(), &dwCookie) : E_OUTOFMEMORY;
         bAdvised = SUCCEEDED(hRes) ? TRUE : FALSE;
     }
@@ -98,35 +89,45 @@ HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ st
             hRes = cDialog->SetOptions(FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
             if (SUCCEEDED(hRes))
             {
-                hRes = cDialog->Show(hOwner);
-                if (SUCCEEDED(hRes))
+                if (!hCancel || WaitForSingleObject(hCancel, 0) != WAIT_OBJECT_0)
                 {
-                    hRes = cDialog->GetResult(&cItem);
+                    hRes = cDialog->Show(hOwner);
                     if (SUCCEEDED(hRes))
                     {
-                        hRes = cItem->GetDisplayName(SIGDN_FILESYSPATH, &szPathW);
+                        hRes = cDialog->GetResult(&cItem);
                         if (SUCCEEDED(hRes))
                         {
-                            hRes = TranslateToHresult([&]()
+                            hRes = cItem->GetDisplayName(SIGDN_FILESYSPATH, &szPathW);
+                            if (SUCCEEDED(hRes))
                             {
-                                strPathW = szPathW;
-                            });
+                                hRes = TranslateToHresult([&]()
+                                {
+                                    strPathW = szPathW;
+                                });
+                            }
                         }
                     }
+                }
+                else
+                {
+                    hRes = HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 }
             }
         }
     }
+
     // Release the event subscription before releasing the dialog and COM apartment.
     if (bAdvised != FALSE)
     {
+        cDialogEvents->StopCancellationTimer();
         cDialog->Unadvise(dwCookie);
     }
+
     ::CoTaskMemFree(szPathW);
 
     if (FAILED(hRes))
     {
-        if (hRes != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        if (bShowErrors && hRes != HRESULT_FROM_WIN32(ERROR_CANCELLED))
         {
             ErrorMessageBoxW(nullptr, L"Unable to select the application configuration file.", L"Audio Light Streamer", hRes);
         }
@@ -136,6 +137,16 @@ HRESULT SelectConfigFile(_In_ REFGUID guidClient, _In_opt_ HWND hOwner, _Out_ st
 }
 
 // -----------------------------------------------------------------------------
+
+HRESULT CFileDialogEvents::OnFileOk(_In_ IFileDialog *)
+{
+    return S_OK;
+}
+
+HRESULT CFileDialogEvents::OnFolderChanging(_In_ IFileDialog *, _In_ IShellItem *)
+{
+    return S_OK;
+}
 
 HRESULT CFileDialogEvents::OnFolderChange(_In_opt_ IFileDialog *lpDialog)
 {
@@ -148,18 +159,86 @@ HRESULT CFileDialogEvents::OnFolderChange(_In_opt_ IFileDialog *lpDialog)
     {
         return S_OK;
     }
+
+    // Poll cancellation on the dialog thread so Close runs in its COM apartment.
+    if (m_hCancel)
+    {
+        m_hDialog = hDialog;
+        m_lpDialog = lpDialog;
+        if (!SetTimer(hDialog, reinterpret_cast<UINT_PTR>(this) + 1, 50, CancelDialogTimer))
+        {
+            m_lpDialog->Close(E_FAIL);
+            return S_OK;
+        }
+        CheckCancellation();
+    }
+
     if (::SetTimer(hDialog, reinterpret_cast<UINT_PTR>(this), 50, CenterDialogTimer) != 0 ||
         CenterDialogOnOwner(hDialog, m_hOwner) != FALSE)
     {
         m_bCentered = TRUE;
     }
+
+    // Done
     return S_OK;
+}
+
+HRESULT CFileDialogEvents::OnSelectionChange(_In_ IFileDialog *)
+{
+    return S_OK;
+}
+
+HRESULT CFileDialogEvents::OnShareViolation(_In_ IFileDialog *, _In_ IShellItem *, _Out_ FDE_SHAREVIOLATION_RESPONSE *lpResponse)
+{
+    *lpResponse = FDESVR_DEFAULT;
+    return S_OK;
+}
+
+HRESULT CFileDialogEvents::OnTypeChange(_In_ IFileDialog *)
+{
+    return S_OK;
+}
+
+HRESULT CFileDialogEvents::OnOverwrite(_In_ IFileDialog *, _In_ IShellItem *, _Out_ FDE_OVERWRITE_RESPONSE *lpResponse)
+{
+    *lpResponse = FDEOR_DEFAULT;
+    return S_OK;
+}
+
+VOID CFileDialogEvents::CheckCancellation() noexcept
+{
+    if (m_hCancel && m_lpDialog && WaitForSingleObject(m_hCancel, 0) == WAIT_OBJECT_0)
+    {
+        m_lpDialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    }
+}
+
+VOID CFileDialogEvents::StopCancellationTimer() noexcept
+{
+    if (m_hDialog)
+    {
+        KillTimer(m_hDialog, reinterpret_cast<UINT_PTR>(this) + 1);
+        m_hDialog = nullptr;
+        m_lpDialog = nullptr;
+    }
+}
+
+// -----------------------------------------------------------------------------
+
+static VOID CALLBACK CancelDialogTimer(_In_ HWND hDialog, _In_ UINT uMessage, _In_ UINT_PTR uTimerId, _In_ DWORD dwTime) noexcept
+{
+    UNREFERENCED_PARAMETER(hDialog);
+    UNREFERENCED_PARAMETER(uMessage);
+    UNREFERENCED_PARAMETER(dwTime);
+
+    reinterpret_cast<CFileDialogEvents *>(uTimerId - 1)->CheckCancellation();
 }
 
 static VOID CALLBACK CenterDialogTimer(_In_ HWND hDialog, _In_ UINT uMessage, _In_ UINT_PTR uTimerId, _In_ DWORD dwTime) noexcept
 {
     UNREFERENCED_PARAMETER(uMessage);
     UNREFERENCED_PARAMETER(dwTime);
+
     ::KillTimer(hDialog, uTimerId);
     CenterDialogOnOwner(hDialog, ::GetWindow(hDialog, GW_OWNER));
 }
@@ -176,6 +255,7 @@ static BOOL CenterDialogOnOwner(_In_ HWND hDialog, _In_opt_ HWND hOwner) noexcep
     {
         return FALSE;
     }
+
     sMonitor.cbSize = sizeof(sMonitor);
     hMonitor = ::MonitorFromWindow(hOwner ? hOwner : hDialog, MONITOR_DEFAULTTONEAREST);
     if (hMonitor && ::GetMonitorInfoW(hMonitor, &sMonitor) != FALSE)
@@ -192,5 +272,6 @@ static BOOL CenterDialogOnOwner(_In_ HWND hDialog, _In_opt_ HWND hOwner) noexcep
         iY = (std::max)(sMonitor.rcWork.top, (std::min)(iY, sMonitor.rcWork.bottom - iHeight));
         return ::SetWindowPos(hDialog, nullptr, iX, iY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
+
     return FALSE;
 }

@@ -4,6 +4,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Run a callback after a timeout unless the event is reset or destroyed first.
 class CTimedEvent : private CThread
 {
 public:
@@ -38,15 +39,14 @@ public:
         dwTimeoutMs = _dwTimeoutMs;
         cCallback = std::move(_cCallback);
 
-        return Start(
-            [this, dwTimeoutMs, cCallback]() -> DWORD
+        return Start([this, dwTimeoutMs, cCallback]() -> DWORD
+        {
+            if (::WaitForSingleObject(GetExitEvent(), dwTimeoutMs) == WAIT_TIMEOUT)
             {
-                if (::WaitForSingleObject(GetExitEvent(), dwTimeoutMs) == WAIT_TIMEOUT)
-                {
-                    cCallback();
-                }
-                return 0;
-            });
+                cCallback();
+            }
+            return 0;
+        });
 
         // Done
         return S_OK;

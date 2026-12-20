@@ -6,7 +6,9 @@ namespace MathHelpers {
 
 CBiQuad CBiQuad::CreateBandPass(_In_ float fs, _In_ float fLo, _In_ float fHi)
 {
-    float fCenter = (fLo + fHi) / 2.0f;
+    float fCenter;
+
+    fCenter = (fLo + fHi) / 2.0f;
     return CreateBandPassWithQ(fs, fCenter, fCenter / (fHi - fLo));
 }
 
@@ -42,8 +44,10 @@ CBiQuad CBiQuad::CreateBandPassWithQ(_In_ float fs, _In_ float f0, _In_ float Q)
 
 float CBiQuad::Process(_In_ float x)
 {
-    // Transposed DF2 is often nicer for stability, but this is fine at audio rates
-    float y = m_b0 * x + m_z1;
+    float y;
+
+    // Carry the biquad's two delay values across audio samples.
+    y = m_b0 * x + m_z1;
     m_z1 = m_b1 * x - m_a1 * y + m_z2;
     m_z2 = m_b2 * x - m_a2 * y;
     return y;
@@ -51,6 +55,7 @@ float CBiQuad::Process(_In_ float x)
 
 float CEnvelope::Process(_In_ float signal, _In_ float sampleRate, _In_ float attackTimeSec, _In_ float releaseTimeSec)
 {
+    // Keep the smoothing calculations finite for very short envelope times.
     if (attackTimeSec < 1e-5f)
     {
         attackTimeSec = 1e-5f;

@@ -33,11 +33,13 @@ HRESULT CGoveeStripLighting::SetupGoveeStripDevice(_In_ CGoveeStripDevice *lpGov
         return E_INVALIDARG;
     }
 
+    // Make each refresh immediately due when the device first becomes ready.
     m_lpGoveeStripDevice = lpGoveeStripDevice;
     ullNow = GetCurrentTimeMs();
     m_ullLastTurnOnMs = ullNow - GOVEE_TURN_ON_REFRESH_MS;
     m_ullLastStreamEnableMs = ullNow - GOVEE_STREAMING_ENABLE_REFRESH_MS;
     m_ullLastColorUpdateMs = ullNow - GOVEE_COLOR_UPDATE_INTERVAL_MS;
+    SetDeviceStatus(L"Ready", 93);
     return S_OK;
 }
 
@@ -71,19 +73,15 @@ HRESULT CGoveeStripLighting::SetupStripLength(_In_ USHORT nStripLength) noexcept
     return S_OK;
 }
 
-VOID CGoveeStripLighting::FirstRender() noexcept
-{
-    SetDeviceStatus(L"Ready", 93);
-    TimerTick();
-}
-
 VOID CGoveeStripLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     CBaseAudioProcessor::RGB sColor;
 
+    // Manual color takes priority over the generated strip or uniform output.
     m_cEffectDirector.Process(sFrame, GetCurrentTimeMs());
     if (GetManualColor(sColor) != FALSE)
     {
+        PublishVisualization(&sColor, 1);
         SendUniformColor(sColor);
         return;
     }
@@ -91,11 +89,13 @@ VOID CGoveeStripLighting::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) no
     if (m_bSupportsRazer != FALSE && !m_vecStripColors.empty())
     {
         m_cEffectDirector.GetStripColors(m_vecStripColors.data(), m_vecStripColors.size());
+        PublishVisualization(m_vecStripColors.data(), m_vecStripColors.size());
         SendRazerColors();
         return;
     }
     if (m_cEffectDirector.GetUniformColor(sColor) != FALSE)
     {
+        PublishVisualization(&sColor, 1);
         SendUniformColor(sColor);
     }
 }
@@ -340,10 +340,11 @@ BOOL CGoveeStripLighting::SendTurnOnOff(_In_ BOOL bOn) noexcept
 
 BOOL CGoveeStripLighting::SendStreamingEnable(_In_ BOOL bEnable) noexcept
 {
-    BYTE byEnable = (bEnable != FALSE) ? 1 : 0;
+    BYTE byEnable;
     std::string strJsonPacket;
     HRESULT hRes;
 
+    byEnable = (bEnable != FALSE) ? 1 : 0;
     hRes = CreateRazerJson(GOVEE_CMD_ENABLE, &byEnable, sizeof(byEnable), strJsonPacket);
     if (FAILED(hRes) || SendPacket(strJsonPacket.c_str(), strJsonPacket.length()) == FALSE)
     {

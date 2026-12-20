@@ -582,6 +582,7 @@ done:
 
 static esp_err_t serveDeviceInfo(httpd_req_t* req)
 {
+    const esp_app_desc_t *app = nullptr;
     cJSON *root = nullptr;
     cJSON *gpioObj = nullptr;
     cJSON *reservedGpios = nullptr;
@@ -591,12 +592,21 @@ static esp_err_t serveDeviceInfo(httpd_req_t* req)
     char *jsonText = nullptr;
     esp_err_t err;
 
+    app = esp_app_get_description();
+
     // Create JSON response
     root = cJSON_CreateObject();
     if (!root) {
 error_no_mem:
         err = ESP_ERR_NO_MEM;
         goto done;
+    }
+
+    // Add project and version information
+    if (!(cJSON_AddStringToObject(root, "project", app->project_name) &&
+          cJSON_AddStringToObject(root, "version", app->version)))
+    {
+        goto error_no_mem;
     }
 
     // Add device name

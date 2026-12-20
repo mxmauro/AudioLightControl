@@ -112,7 +112,7 @@ HRESULT CP256KeyPair::GenerateKeyPair(_Out_writes_bytes_(RAW_PUBLIC_KEY_BYTES) B
         return HRESULT_FROM_NT(nNtStatus);
     }
 
-    // Split the blob into raw public and private key formats
+    // Convert the Windows blob to the raw formats used by the communication protocol.
     aRawPublicKey[0] = 0x04; // Uncompressed
     memcpy(aRawPublicKey + 1, sSK.aKey, RAW_PUBLIC_KEY_BYTES - 1);
     memcpy(aRawPrivateKey, sSK.aKey + 2 * KEY_BYTES, RAW_PRIVATE_KEY_BYTES);

@@ -32,6 +32,7 @@ if ($Deps) {
 }
 
 $env:WAILS_EXP_USE_WAKE = '1'
+# The output directory is configured in wails.yaml.
 $wailsArguments = @('run', '-mod=mod', 'github.com/wailsapp/wails/v3/cmd/wails3', 'build', '-targets', 'windows/amd64')
 Invoke-BuildCommand -Command 'go' -CommandArguments $wailsArguments -ErrorMessage 'Windows build failed'
 

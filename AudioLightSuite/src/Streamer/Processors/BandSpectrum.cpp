@@ -1,5 +1,4 @@
 #include "BandSpectrum.h"
-#include "TUI\TUiFrameWindow.h"
 #include <algorithm>
 #include <cmath>
 #include <crtdbg.h>
@@ -11,12 +10,6 @@ static USHORT InterpolateColorComponent(_In_ USHORT uFirst, _In_ USHORT uSecond,
 
 // -----------------------------------------------------------------------------
 
-VOID CBandSpectrumAudioProcessor::FirstRender() noexcept
-{
-    _ASSERT(m_lpTerminalControl);
-    RenderStripPreview();
-}
-
 VOID CBandSpectrumAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
     CRwMutex::CAutoExclusiveLock lock(m_cCurrentStateRwMutex);
@@ -24,14 +17,28 @@ VOID CBandSpectrumAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &sF
     memcpy(m_sCurrentState.afBandRmsNorm, sFrame.fBandRmsNorm, sizeof(m_sCurrentState.afBandRmsNorm));
 }
 
-VOID CBandSpectrumAudioProcessor::TimerTick() noexcept
+BOOL CBandSpectrumAudioProcessor::GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept
 {
-    if (!m_lpTerminalControl)
+    if (!lpColors)
     {
-        return;
+        return FALSE;
     }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateRwMutex);
 
-    RenderStripPreview();
+    if (!lock.Acquired())
+    {
+        return FALSE;
+    }
+    for (SIZE_T n = 0; n < 24; n++)
+    {
+        RGB sColor;
+
+        sColor = GetStripColor(n, 24, m_sCurrentState.afBandRmsNorm);
+        lpColors[n * 3] = static_cast<BYTE>(sColor.uRed >> 8);
+        lpColors[n * 3 + 1] = static_cast<BYTE>(sColor.uGreen >> 8);
+        lpColors[n * 3 + 2] = static_cast<BYTE>(sColor.uBlue >> 8);
+    }
+    return TRUE;
 }
 
 VOID CBandSpectrumAudioProcessor::GetRGBStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors,
@@ -52,18 +59,6 @@ VOID CBandSpectrumAudioProcessor::GetRGBStripColors(_Out_writes_(nColorCount) CB
     }
 }
 
-HRESULT CBandSpectrumAudioProcessor::OnPostAttachEvent() noexcept
-{
-    CTUiFrameWindow *lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
-
-    if (lpFrameWindow)
-    {
-        return lpFrameWindow->SetCaption(L"Band Spectrum Strip");
-    }
-
-    return S_OK;
-}
-
 CBaseAudioProcessor::RGB CBandSpectrumAudioProcessor::GetStripColor(_In_ SIZE_T nColorIndex, _In_ SIZE_T nColorCount,
                                                                     _In_reads_(CAudioAnalyzer::BAND_COUNT)
                                                                         const float afBandRmsNorm[]) noexcept
@@ -82,6 +77,7 @@ CBaseAudioProcessor::RGB CBandSpectrumAudioProcessor::GetStripColor(_In_ SIZE_T 
         return GetBandColor(0, afBandRmsNorm[0]);
     }
 
+    // Interpolate adjacent frequency bands across the available strip pixels.
     nScaledBandIndex = nColorIndex * static_cast<SIZE_T>(CAudioAnalyzer::BAND_COUNT - 1);
     nFirstBandIndex = nScaledBandIndex / nDenominator;
     nSecondBandIndex = (std::min)(nFirstBandIndex + 1, static_cast<SIZE_T>(CAudioAnalyzer::BAND_COUNT - 1));
@@ -171,28 +167,4 @@ VOID CBandSpectrumAudioProcessor::GetBandLevels(_Out_writes_(CAudioAnalyzer::BAN
     CRwMutex::CAutoSharedLock lock(m_cCurrentStateRwMutex);
 
     memcpy(afBandRmsNorm, m_sCurrentState.afBandRmsNorm, sizeof(m_sCurrentState.afBandRmsNorm));
-}
-
-VOID CBandSpectrumAudioProcessor::RenderStripPreview() noexcept
-{
-    static constexpr INT OUTPUT_LABEL_WIDTH = 8;
-    float afBandRmsNorm[CAudioAnalyzer::BAND_COUNT];
-    const INT iWidth = GetClientWidth();
-    const INT iStripWidth = (std::max)(0, iWidth - OUTPUT_LABEL_WIDTH);
-
-    if ((!m_lpTerminalControl) || (!GetClientRegionHandle()) || iWidth < 1)
-    {
-        return;
-    }
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[38;2;255;200;120mOutput: \x1b[0m");
-    GetBandLevels(afBandRmsNorm);
-    for (INT iColumn = 0; iColumn < iStripWidth; iColumn++)
-    {
-        const CBaseAudioProcessor::RGB sColor =
-            GetStripColor(static_cast<SIZE_T>(iColumn), static_cast<SIZE_T>(iStripWidth), afBandRmsNorm);
-
-        m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;%dH\x1b[48;2;%u;%u;%um \x1b[0m",
-                                         iColumn + OUTPUT_LABEL_WIDTH + 1, sColor.uRed >> 8, sColor.uGreen >> 8, sColor.uBlue >> 8);
-    }
 }

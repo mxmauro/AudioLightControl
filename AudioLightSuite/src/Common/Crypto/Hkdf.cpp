@@ -45,11 +45,11 @@ HRESULT Sha256DeriveKey(_In_reads_bytes_(nKeyLen) LPCVOID lpKey, _In_ SIZE_T nKe
         return HRESULT_FROM_NT(nNtStatus);
     }
 
-    // Provide optional salt and finalize the KDF key handle (treat input as IKM)
-    nNtStatus = ::BCryptSetProperty(
-        hHkdfKey, BCRYPT_HKDF_SALT_AND_FINALIZE,
-        ((nSaltLen > 0) ? reinterpret_cast<PUCHAR>(const_cast<LPVOID>(lpSalt)) : reinterpret_cast<PUCHAR>(const_cast<LPSTR>(""))),
-        static_cast<ULONG>(nSaltLen), 0);
+    // Finalize the extracted key with the supplied salt before deriving context-specific output.
+    nNtStatus = ::BCryptSetProperty(hHkdfKey, BCRYPT_HKDF_SALT_AND_FINALIZE,
+                                    ((nSaltLen > 0) ? reinterpret_cast<PUCHAR>(const_cast<LPVOID>(lpSalt))
+                                                    : reinterpret_cast<PUCHAR>(const_cast<LPSTR>(""))),
+                                    static_cast<ULONG>(nSaltLen), 0);
     if (nNtStatus < 0)
     {
         ::BCryptDestroyKey(hHkdfKey);

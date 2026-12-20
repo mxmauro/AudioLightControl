@@ -6,31 +6,48 @@
 static StartupOptions sStartupOptions;
 static HRESULT GetParameter(_Inout_z_ LPCWSTR &szCmdLineW, _Out_ std::wstring &strArgW);
 
-HRESULT ParseCommandLine(_In_z_ LPCWSTR szCmdLineW)
+HRESULT ParseCommandLine(_In_z_ LPCWSTR szCmdLineW, _Out_opt_ LPCSTR *lpszError)
 {
     std::wstring strArgW;
+    HRESULT hr;
+
+    if (lpszError)
+    {
+        *lpszError = nullptr;
+    }
     sStartupOptions.strConfigPathW.clear();
     while (*szCmdLineW == L' ' || *szCmdLineW == L'\t')
     {
         ++szCmdLineW;
     }
+    // Accept one configuration path and retain a useful error for the dashboard.
     while (*szCmdLineW)
     {
         if (wcsncmp(szCmdLineW, L"--config", 8) != 0 || (szCmdLineW[8] != L'=' && szCmdLineW[8] != L' ' && szCmdLineW[8] != 0))
         {
-            MessageBoxW(nullptr, L"Error: Unknown command line parameter specified.", L"Audio Light Streamer", MB_OK | MB_ICONERROR);
+            if (lpszError)
+            {
+                *lpszError = "Unknown command line parameter.";
+            }
             return E_INVALIDARG;
         }
         if (!sStartupOptions.strConfigPathW.empty())
         {
-            MessageBoxW(nullptr, L"Error: --config parameter specified multiple times.", L"Audio Light Streamer", MB_OK | MB_ICONERROR);
+            if (lpszError)
+            {
+                *lpszError = "The --config parameter was specified more than once.";
+            }
             return E_INVALIDARG;
         }
         szCmdLineW += 8;
-        HRESULT hr = GetParameter(szCmdLineW, strArgW);
+        hr = GetParameter(szCmdLineW, strArgW);
+
         if (FAILED(hr) || strArgW.empty())
         {
-            MessageBoxW(nullptr, L"Error: Invalid or missing value for --config parameter.", L"Audio Light Streamer", MB_OK | MB_ICONERROR);
+            if (lpszError)
+            {
+                *lpszError = "The --config parameter is invalid or missing a value.";
+            }
             return FAILED(hr) ? hr : E_INVALIDARG;
         }
         sStartupOptions.strConfigPathW = std::move(strArgW);
@@ -75,6 +92,7 @@ static HRESULT GetParameter(_Inout_z_ LPCWSTR &szCmdLineW, _Out_ std::wstring &s
             throw (HRESULT)E_INVALIDARG;
         }
 
+        // Preserve spaces and escaped quotes inside a quoted configuration path.
         if (*szCmdLineW == L'"')
         {
             szCmdLineW++;

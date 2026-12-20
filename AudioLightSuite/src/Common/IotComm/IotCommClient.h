@@ -23,6 +23,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Manage the authenticated node session, encrypted messages, and command replies.
 class CIotCommClient
 {
 public:

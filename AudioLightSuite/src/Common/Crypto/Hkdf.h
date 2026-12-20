@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Derive context-specific key material with the Windows SHA-256 HKDF provider.
 namespace Hkdf {
 
 HRESULT Sha256DeriveKey(_In_reads_bytes_(nKeyLen) LPCVOID lpKey, _In_ SIZE_T nKeyLen, _In_reads_bytes_opt_(nSaltLen) LPCVOID lpSalt,

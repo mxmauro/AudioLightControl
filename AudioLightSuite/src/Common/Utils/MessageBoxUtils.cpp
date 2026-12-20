@@ -30,6 +30,7 @@ int ErrorMessageBoxW(_In_opt_ HWND hWnd, _In_opt_z_ LPCWSTR szMessageW, _In_opt_
         goto done;
     }
 
+    // Append the system description when Windows can resolve the HRESULT.
     cchSystemMessage = ::FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                         nullptr, static_cast<DWORD>(hRes), MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
                                         reinterpret_cast<LPWSTR>(&szSystemMessageW), 0, nullptr);
@@ -100,7 +101,9 @@ static SIZE_T TrimRightSpaces(_Inout_updates_z_(nLen + 1) LPWSTR szMessageW, _In
 {
     while (nLen > 0)
     {
-        WCHAR ch = szMessageW[nLen - 1];
+        WCHAR ch;
+
+        ch = szMessageW[nLen - 1];
         if (ch != L'\r' && ch != L'\n' && ch != L' ' && ch != L'\t')
         {
             break;

@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own the UDP endpoint used to send commands to one Govee strip.
 class CGoveeStripDevice
 {
 public:

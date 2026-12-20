@@ -26,15 +26,18 @@ public:
         for (std::size_t nIndex = 0; nIndex < nCount && nProduced < nMaxOutputSize; nIndex++)
         {
             const float fSample = lpfInput[nIndex];
+
             if (!m_bHasPrevious)
             {
                 m_fPrevious = fSample;
                 m_bHasPrevious = true;
                 continue;
             }
+            // Carry phase and the previous sample across capture packet boundaries.
             while (m_ulPhase < ulOutputRate && nProduced < nMaxOutputSize)
             {
                 const float fFraction = static_cast<float>(m_ulPhase) / static_cast<float>(ulOutputRate);
+
                 lpfOutput[nProduced++] = m_fPrevious + (fSample - m_fPrevious) * fFraction;
                 m_ulPhase += ulInputRate;
             }

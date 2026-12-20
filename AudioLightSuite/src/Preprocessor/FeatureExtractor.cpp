@@ -168,9 +168,9 @@ static float ConvertPcmSampleToFloat(_In_ const BYTE *lpData, _In_ UINT32 ulBits
 static HRESULT ReadContiguousAudioBuffer(_In_ IMFSample *lpSample, _Out_ std::vector<BYTE> &vecBytes) noexcept;
 static VOID NormalizeFrames(_Inout_ std::vector<FeatureFrame_t> &vecFrames) noexcept;
 static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ UINT32 ulCadenceHz, _In_ float fBpm,
-                        _In_ float fBpmConfidence, _Out_ std::vector<FeatureBeatMarker_t> &vecBeats) noexcept;
+                        _In_ float fBpmConfidence, _Out_ std::vector<FeatureBeatMarker_t> &vecBeats);
 static VOID DetectSections(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ UINT32 ulCadenceHz,
-                           _Out_ std::vector<FeatureSectionMarker_t> &vecSections) noexcept;
+                           _Out_ std::vector<FeatureSectionMarker_t> &vecSections);
 static HRESULT DecodeToMonoPCM(_In_z_ LPCWSTR szInputFilePathW, _Out_ FeatureDecodedAudio_t &sDecodedAudio) noexcept;
 static HRESULT Analyze(_In_ const FeatureDecodedAudio_t &sDecodedAudio, _Out_ FeatureAnalysisResults_t &sAnalysisResults) noexcept;
 static HRESULT BuildOutputPath(_In_z_ LPCWSTR szInputFilePathW, _Out_ std::wstring &strOutputFilePathW) noexcept;
@@ -191,7 +191,14 @@ HRESULT ExtractFeatures() noexcept
 
     if (!sCmdLineParams.strOutputFilePathW.empty())
     {
-        strOutputFilePathW = sCmdLineParams.strOutputFilePathW;
+        hRes = TranslateToHresult([&]()
+        {
+            strOutputFilePathW = sCmdLineParams.strOutputFilePathW;
+        });
+        if (FAILED(hRes))
+        {
+            return hRes;
+        }
     }
     else
     {
@@ -369,8 +376,7 @@ static HRESULT DecodeToMonoPCM(_In_z_ LPCWSTR szInputFilePathW, _Out_ FeatureDec
             ComPtr<IMFSample> cSample;
             DWORD dwFlags;
 
-            THROW_IF_FAILED_HR(
-                cReader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &dwFlags, nullptr, &cSample));
+            THROW_IF_FAILED_HR(cReader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &dwFlags, nullptr, &cSample));
             if ((dwFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
             {
                 break;
@@ -397,9 +403,10 @@ static HRESULT DecodeToMonoPCM(_In_z_ LPCWSTR szInputFilePathW, _Out_ FeatureDec
             // Downmix to mono here so every later stage works from a single deterministic stream.
             for (UINT32 i = 0; i < ulFramesCount; i++, lpFrameData += nFrameSize)
             {
-                float fMono = 0.0f;
+                float fMono;
                 const BYTE *lpChannelData = lpFrameData;
 
+                fMono = 0.0f;
                 for (SIZE_T nChannel = 0; nChannel < nSourceChannels; nChannel++, lpChannelData += ulBitsPerSample / 8)
                 {
                     fMono += ConvertPcmSampleToFloat(lpChannelData, ulBitsPerSample, bFloatSamples);
@@ -462,7 +469,10 @@ static HRESULT Analyze(_In_ const FeatureDecodedAudio_t &sDecodedAudio, _Out_ Fe
     nAnalysisFrameIndex = 0;
     for (nSampleOffset = 0; nSampleOffset < sDecodedAudio.vecMonoPcm.size(); nSampleOffset += nSamplesPerAnalysisFrame)
     {
-        SIZE_T nCurrentFrameSampleCount = sDecodedAudio.vecMonoPcm.size() - nSampleOffset;
+        SIZE_T nCurrentFrameSampleCount;
+        CAudioAnalyzer::Frame_t sAnalysisResult;
+
+        nCurrentFrameSampleCount = sDecodedAudio.vecMonoPcm.size() - nSampleOffset;
         if (nCurrentFrameSampleCount > nSamplesPerAnalysisFrame)
         {
             nCurrentFrameSampleCount = nSamplesPerAnalysisFrame;
@@ -471,7 +481,6 @@ static HRESULT Analyze(_In_ const FeatureDecodedAudio_t &sDecodedAudio, _Out_ Fe
 
         sFrame = {};
 
-        CAudioAnalyzer::Frame_t sAnalysisResult;
         cAudioAnalyzer->Analyze(sDecodedAudio.vecMonoPcm.data() + nSampleOffset, static_cast<UINT32>(nCurrentFrameSampleCount),
                                 sAnalysisResult);
 
@@ -510,12 +519,12 @@ static HRESULT Analyze(_In_ const FeatureDecodedAudio_t &sDecodedAudio, _Out_ Fe
     NormalizeFrames(sAnalysisResults.vecFrames);
 
     // Derive simple song-level structure from the normalized frame stream.
-    DetectBeats(sAnalysisResults.vecFrames, sAnalysisResults.ulCadenceMs, sAnalysisResults.fBpm, sAnalysisResults.fBpmConfidence,
-                sAnalysisResults.vecBeats);
-    DetectSections(sAnalysisResults.vecFrames, sAnalysisResults.ulCadenceMs, sAnalysisResults.vecSections);
-
-    // Done
-    return S_OK;
+    return TranslateToHresult([&]()
+    {
+        DetectBeats(sAnalysisResults.vecFrames, sAnalysisResults.ulCadenceMs, sAnalysisResults.fBpm, sAnalysisResults.fBpmConfidence,
+                    sAnalysisResults.vecBeats);
+        DetectSections(sAnalysisResults.vecFrames, sAnalysisResults.ulCadenceMs, sAnalysisResults.vecSections);
+    });
 }
 
 static HRESULT BuildOutputPath(_In_z_ LPCWSTR szInputFilePathW, _Out_ std::wstring &strOutputFilePathW) noexcept
@@ -523,6 +532,7 @@ static HRESULT BuildOutputPath(_In_z_ LPCWSTR szInputFilePathW, _Out_ std::wstri
     return TranslateToHresult([&]()
     {
         std::filesystem::path pathInput(szInputFilePathW);
+
         pathInput.replace_extension(L".alcfeat");
         strOutputFilePathW = pathInput.native();
     });
@@ -643,6 +653,7 @@ static float ConvertPcmSampleToFloat(_In_ const BYTE *lpData, _In_ UINT32 ulBits
     case 24:
     {
         INT32 nValue = ((INT32)lpData[0]) | ((INT32)lpData[1] << 8) | ((INT32)lpData[2] << 16);
+
         if ((nValue & 0x00800000) != 0)
         {
             nValue |= ~0x00FFFFFF;
@@ -724,8 +735,9 @@ static VOID NormalizeFrames(_Inout_ std::vector<FeatureFrame_t> &vecFrames) noex
     // onset detectors for later beat/cue derivation.
     for (FeatureFrame_t &sFrame : vecFrames)
     {
-        float fNoveltyAccum = 0.0f;
+        float fNoveltyAccum;
 
+        fNoveltyAccum = 0.0f;
         for (UINT32 i = 0; i < FEATURE_MAX_BANDS; i++)
         {
             sFrame.fBands[i] /= MathHelpers::Max(aBandMax[i], MATH_EPSILON);
@@ -743,7 +755,7 @@ static VOID NormalizeFrames(_Inout_ std::vector<FeatureFrame_t> &vecFrames) noex
 }
 
 static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ UINT32 ulCadenceMs, _In_ float fBpm,
-                        _In_ float fBpmConfidence, _Out_ std::vector<FeatureBeatMarker_t> &vecBeats) noexcept
+                        _In_ float fBpmConfidence, _Out_ std::vector<FeatureBeatMarker_t> &vecBeats)
 {
     float fMeanBeatStrength;
     float fBeatStrengthVariance;
@@ -768,10 +780,11 @@ static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ 
     fBeatStrengthVariance = 0.0f;
     for (const FeatureFrame_t &sFrame : vecFrames)
     {
-        float fBeatStrength = sFrame.fBandOnsets[0] * 0.35f + sFrame.fBandOnsets[1] * 0.25f + sFrame.fBandOnsets[10] * 0.10f +
-                              sFrame.fBandOnsets[11] * 0.10f + sFrame.fNovelty * 0.20f;
-        float fDeviation = fBeatStrength - fMeanBeatStrength;
+        float fBeatStrength, fDeviation;
 
+        fBeatStrength = sFrame.fBandOnsets[0] * 0.35f + sFrame.fBandOnsets[1] * 0.25f + sFrame.fBandOnsets[10] * 0.10f +
+                        sFrame.fBandOnsets[11] * 0.10f + sFrame.fNovelty * 0.20f;
+        fDeviation = fBeatStrength - fMeanBeatStrength;
         fBeatStrengthVariance += fDeviation * fDeviation;
     }
     fBeatStrengthVariance = sqrtf(fBeatStrengthVariance / (float)vecFrames.size());
@@ -791,16 +804,18 @@ static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ 
     ulBeatCounter = 0;
     for (UINT32 i = 2; i + 2 < vecFrames.size(); i++)
     {
-        float fBeatStrength = (vecFrames[i].fBandOnsets[0] * 0.35f) + (vecFrames[i].fBandOnsets[1] * 0.25f) +
-                              (vecFrames[i].fBandOnsets[10] * 0.10f) + (vecFrames[i].fBandOnsets[11] * 0.10f) +
-                              (vecFrames[i].fNovelty * 0.20f);
-        float fPreviousBeatStrength = (vecFrames[i - 1].fBandOnsets[0] * 0.35f) + (vecFrames[i - 1].fBandOnsets[1] * 0.25f) +
-                                      (vecFrames[i - 1].fBandOnsets[10] * 0.10f) + (vecFrames[i - 1].fBandOnsets[11] * 0.10f) +
-                                      (vecFrames[i - 1].fNovelty * 0.20f);
-        float fNextBeatStrength = (vecFrames[i + 1].fBandOnsets[0] * 0.35f) + (vecFrames[i + 1].fBandOnsets[1] * 0.25f) +
-                                  (vecFrames[i + 1].fBandOnsets[10] * 0.10f) + (vecFrames[i + 1].fBandOnsets[11] * 0.10f) +
-                                  (vecFrames[i + 1].fNovelty * 0.20f);
+        float fBeatStrength, fPreviousBeatStrength, fNextBeatStrength;
 
+        // Keep only local onset peaks that exceed the song's adaptive threshold.
+        fBeatStrength = (vecFrames[i].fBandOnsets[0] * 0.35f) + (vecFrames[i].fBandOnsets[1] * 0.25f) +
+                        (vecFrames[i].fBandOnsets[10] * 0.10f) + (vecFrames[i].fBandOnsets[11] * 0.10f) +
+                        (vecFrames[i].fNovelty * 0.20f);
+        fPreviousBeatStrength = (vecFrames[i - 1].fBandOnsets[0] * 0.35f) + (vecFrames[i - 1].fBandOnsets[1] * 0.25f) +
+                                (vecFrames[i - 1].fBandOnsets[10] * 0.10f) + (vecFrames[i - 1].fBandOnsets[11] * 0.10f) +
+                                (vecFrames[i - 1].fNovelty * 0.20f);
+        fNextBeatStrength = (vecFrames[i + 1].fBandOnsets[0] * 0.35f) + (vecFrames[i + 1].fBandOnsets[1] * 0.25f) +
+                            (vecFrames[i + 1].fBandOnsets[10] * 0.10f) + (vecFrames[i + 1].fBandOnsets[11] * 0.10f) +
+                            (vecFrames[i + 1].fNovelty * 0.20f);
         if (fBeatStrength < fMinimumBeatStrength)
         {
             continue;
@@ -815,6 +830,7 @@ static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ 
         }
 
         FeatureBeatMarker_t sBeat;
+
         sBeat.ulFrameIndex = i;
         sBeat.bDownbeat = ((ulBeatCounter % 4U) == 0U) ? TRUE : FALSE;
         vecBeats.push_back(sBeat);
@@ -823,7 +839,7 @@ static VOID DetectBeats(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ 
 }
 
 static VOID DetectSections(_In_ const std::vector<FeatureFrame_t> &vecFrames, _In_ UINT32 ulCadenceMs,
-                           _Out_ std::vector<FeatureSectionMarker_t> &vecSections) noexcept
+                           _Out_ std::vector<FeatureSectionMarker_t> &vecSections)
 {
     SIZE_T nWindowFrames, nStartFrame;
 
@@ -840,14 +856,17 @@ static VOID DetectSections(_In_ const std::vector<FeatureFrame_t> &vecFrames, _I
 
     while (nStartFrame < vecFrames.size())
     {
-        SIZE_T nEndFrame = vecFrames.size();
+        SIZE_T nEndFrame;
+        double fEnergySum, fNoveltySum, fFramesCount;
+        FeatureSectionMarker_t sSection;
+
+        nEndFrame = vecFrames.size();
         if (nEndFrame > nStartFrame + nWindowFrames)
         {
             nEndFrame = nStartFrame + nWindowFrames;
         }
-        double fEnergySum = 0.0;
-        double fNoveltySum = 0.0;
-        FeatureSectionMarker_t sSection;
+        fEnergySum = 0.0;
+        fNoveltySum = 0.0;
 
         for (SIZE_T i = nStartFrame; i < nEndFrame; i++)
         {
@@ -855,7 +874,8 @@ static VOID DetectSections(_In_ const std::vector<FeatureFrame_t> &vecFrames, _I
             fNoveltySum += vecFrames[i].fNovelty;
         }
 
-        double fFramesCount = (double)(nEndFrame - nStartFrame);
+        fFramesCount = (double)(nEndFrame - nStartFrame);
+
         if (fFramesCount < 1.0)
         {
             fFramesCount = 1.0;
@@ -865,6 +885,7 @@ static VOID DetectSections(_In_ const std::vector<FeatureFrame_t> &vecFrames, _I
         sSection.fMeanEnergy = (float)(fEnergySum / fFramesCount);
 
         const float fMeanNovelty = (float)(fNoveltySum / fFramesCount);
+
         if (nStartFrame == 0 && sSection.fMeanEnergy < 0.35f)
         {
             sSection.eType = FeatureSectionTypeIntro;

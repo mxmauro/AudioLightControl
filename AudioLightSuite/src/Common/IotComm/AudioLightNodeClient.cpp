@@ -27,12 +27,16 @@ HRESULT CAudioLightNodeClient::CheckCompatibility(_Inout_ CHttpClient &cHttpClie
                                                   _In_opt_ HANDLE hAbortEvent) noexcept
 {
     HRESULT hRes = S_OK;
-    HRESULT hrParse = TranslateToHresult([&]()
+    HRESULT hrParse;
+
+    hrParse = TranslateToHresult([&]()
     {
         std::wstring strUrl = L"http://";
+
         strUrl += szHostNameW;
         strUrl += L"/version";
         CHttpClient::RequestParams_t sRequest{};
+
         sRequest.szUrlW = strUrl.c_str();
         sRequest.szMethodW = L"GET";
         sRequest.hAbortEvent = hAbortEvent;
@@ -47,12 +51,14 @@ HRESULT CAudioLightNodeClient::CheckCompatibility(_Inout_ CHttpClient &cHttpClie
             return;
         }
         CHttpClient::CResponseBody cBody;
+
         hRes = cHttpClient.GetResponseBody(cBody);
         if (FAILED(hRes))
         {
             return;
         }
         nlohmann::json j = nlohmann::json::parse(cBody->begin(), cBody->end(), nullptr, false);
+
         if (!j.is_object() || !j.contains("project") || j["project"] != "AudioLightNode" || !j.contains("version") ||
             !j["version"].is_string())
         {
@@ -71,15 +77,17 @@ HRESULT CAudioLightNodeClient::CheckCompatibility(_Inout_ CHttpClient &cHttpClie
         }
         const std::string prerelease = match[4].str();
         SIZE_T start = 0;
+
         while (start < prerelease.size())
         {
-            SIZE_T end = prerelease.find('.', start);
+            SIZE_T end;
+            bool numeric = true;
 
+            end = prerelease.find('.', start);
             if (end == std::string::npos)
             {
                 end = prerelease.size();
             }
-            bool numeric = true;
             for (SIZE_T i = start; i < end; ++i)
             {
                 numeric = numeric && prerelease[i] >= '0' && prerelease[i] <= '9';
@@ -106,6 +114,7 @@ HRESULT CAudioLightNodeClient::SendColorCommand(_In_ USHORT nCmd, _In_ BYTE byTa
                                                 _In_ SIZE_T nValues, _In_ BOOL bReliable)
 {
     BYTE aPayload[1 + 7 * sizeof(USHORT)];
+    SIZE_T nPayloadLen;
 
     if ((byTarget > 1 && byTarget != 0xFF) || nValues > 7)
     {
@@ -116,7 +125,7 @@ HRESULT CAudioLightNodeClient::SendColorCommand(_In_ USHORT nCmd, _In_ BYTE byTa
     {
         writeUint16BE(aPayload + 1 + i * sizeof(USHORT), lpValues[i]);
     }
-    SIZE_T nPayloadLen = 1 + nValues * sizeof(USHORT);
+    nPayloadLen = 1 + nValues * sizeof(USHORT);
 
     return bReliable ? m_cClient.SendCommand(nCmd, aPayload, nPayloadLen) : m_cClient.SendUdpCommand(nCmd, aPayload, nPayloadLen);
 }
@@ -140,6 +149,7 @@ HRESULT CAudioLightNodeClient::SetAndFadeToColorCommand(_In_ BYTE byTarget, _In_
 {
     const USHORT aValues[] = { sColor.uRedStart, sColor.uGreenStart, sColor.uBlueStart, sColor.uRedEnd,
                                sColor.uGreenEnd, sColor.uBlueEnd,    sColor.uFadeMs };
+
     return SendColorCommand(CMD_SET_AND_FADE_TO_COLOR, byTarget, aValues, _countof(aValues), bReliable);
 }
 
@@ -246,7 +256,9 @@ HRESULT CAudioLightNodeClient::SetRawDmxChannelDataCommand(_In_ BYTE byTarget, _
                                                            _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen)
 {
     std::vector<BYTE> vecPayload;
-    HRESULT hRes = BuildRawDmxChannelDataPayload(byTarget, nStartChannel, lpData, nDataLen, vecPayload);
+    HRESULT hRes;
+
+    hRes = BuildRawDmxChannelDataPayload(byTarget, nStartChannel, lpData, nDataLen, vecPayload);
 
     return FAILED(hRes) ? hRes : m_cClient.SendCommand(CMD_SET_RAW_DMX_CHANNEL_DATA, vecPayload.data(), vecPayload.size());
 }
@@ -255,7 +267,9 @@ HRESULT CAudioLightNodeClient::SetRawDmxChannelDataUdpCommand(_In_ BYTE byTarget
                                                               _In_reads_bytes_(nDataLen) LPCVOID lpData, _In_ SIZE_T nDataLen)
 {
     std::vector<BYTE> vecPayload;
-    HRESULT hRes = BuildRawDmxChannelDataPayload(byTarget, nStartChannel, lpData, nDataLen, vecPayload);
+    HRESULT hRes;
+
+    hRes = BuildRawDmxChannelDataPayload(byTarget, nStartChannel, lpData, nDataLen, vecPayload);
 
     return FAILED(hRes) ? hRes : m_cClient.SendUdpCommand(CMD_SET_RAW_DMX_CHANNEL_DATA, vecPayload.data(), vecPayload.size());
 }
@@ -264,7 +278,9 @@ HRESULT CAudioLightNodeClient::SetRawWs281xRgbDataCommand(_In_ BYTE byTarget, _I
                                                           _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen)
 {
     std::vector<BYTE> vecPayload;
-    HRESULT hRes = BuildRawWs281xRgbDataPayload(byTarget, nFirstLed, nLedCount, lpRgbData, nRgbDataLen, vecPayload);
+    HRESULT hRes;
+
+    hRes = BuildRawWs281xRgbDataPayload(byTarget, nFirstLed, nLedCount, lpRgbData, nRgbDataLen, vecPayload);
 
     return FAILED(hRes) ? hRes : m_cClient.SendCommand(CMD_SET_RAW_WS281X_RGB_DATA, vecPayload.data(), vecPayload.size());
 }
@@ -273,7 +289,9 @@ HRESULT CAudioLightNodeClient::SetRawWs281xRgbDataUdpCommand(_In_ BYTE byTarget,
                                                              _In_reads_bytes_(nRgbDataLen) LPCVOID lpRgbData, _In_ SIZE_T nRgbDataLen)
 {
     std::vector<BYTE> vecPayload;
-    HRESULT hRes = BuildRawWs281xRgbDataPayload(byTarget, nFirstLed, nLedCount, lpRgbData, nRgbDataLen, vecPayload);
+    HRESULT hRes;
+
+    hRes = BuildRawWs281xRgbDataPayload(byTarget, nFirstLed, nLedCount, lpRgbData, nRgbDataLen, vecPayload);
 
     return FAILED(hRes) ? hRes : m_cClient.SendUdpCommand(CMD_SET_RAW_WS281X_RGB_DATA, vecPayload.data(), vecPayload.size());
 }
@@ -293,8 +311,8 @@ CAudioLightNodeClient::CInputConfigCommandResult CAudioLightNodeClient::BuildInp
     return cResult;
 }
 
-CAudioLightNodeClient::CLightingConfigCommandResult CAudioLightNodeClient::BuildLightingConfigCommandResult(
-    _In_ const std::vector<BYTE> &reply)
+CAudioLightNodeClient::CLightingConfigCommandResult
+CAudioLightNodeClient::BuildLightingConfigCommandResult(_In_ const std::vector<BYTE> &reply)
 {
     static constexpr USHORT DMX_UNIVERSE_SIZE = 128;
     static constexpr SIZE_T DMX_MAX_FIXTURES = 16;
@@ -382,22 +400,17 @@ CAudioLightNodeClient::CLightingConfigCommandResult CAudioLightNodeClient::Build
             }
             {
                 BYTE aUsedChannels[(DMX_UNIVERSE_SIZE + 8) / 8] = {};
-                SIZE_T nFixtureCount = reply[nOffset++];
+                SIZE_T nFixtureCount;
 
+                nFixtureCount = reply[nOffset++];
                 hRes = TranslateToHresult([&]()
-
                 {
-
                     sOutput.vecFixtures.reserve(nFixtureCount);
-
                 });
 
                 if (FAILED(hRes))
-
                 {
-
                     return CLightingConfigCommandResult(hRes);
-
                 }
                 for (SIZE_T j = 0; j < nFixtureCount; j++)
                 {
@@ -447,11 +460,11 @@ CAudioLightNodeClient::CLightingConfigCommandResult CAudioLightNodeClient::Build
                     }
                     for (SIZE_T k = 0; k < nChannelCount; k++)
                     {
-                        USHORT nMapping = readUint16BE(reply.data() + nOffset);
-                        USHORT nChannel = static_cast<USHORT>(sFixture.nStartChannel + k - 1);
+                        USHORT nMapping, nChannel;
 
-                        if ((!IsValidDmxFixtureChannelMapping(nMapping)) ||
-                            (aUsedChannels[nChannel >> 3] & (1U << (nChannel & 7))) != 0)
+                        nMapping = readUint16BE(reply.data() + nOffset);
+                        nChannel = static_cast<USHORT>(sFixture.nStartChannel + k - 1);
+                        if ((!IsValidDmxFixtureChannelMapping(nMapping)) || (aUsedChannels[nChannel >> 3] & (1U << (nChannel & 7))) != 0)
                         {
                             return CLightingConfigCommandResult(E_INVALID_PROTOCOL_FORMAT);
                         }
@@ -706,11 +719,11 @@ HRESULT CAudioLightNodeClient::BuildLightingConfigPayload(_In_ const LightingCon
                     }
                     for (SIZE_T i = 0; i < sFixture.vecColoringEntries.size(); i++)
                     {
-                        USHORT nMapping = sFixture.vecColoringEntries[i];
-                        USHORT nChannel = static_cast<USHORT>(sFixture.nStartChannel + i);
+                        USHORT nMapping, nChannel;
 
-                        if ((!IsValidDmxFixtureChannelMapping(nMapping)) ||
-                            (aUsedChannels[nChannel >> 3] & (1U << (nChannel & 7))) != 0)
+                        nMapping = sFixture.vecColoringEntries[i];
+                        nChannel = static_cast<USHORT>(sFixture.nStartChannel + i);
+                        if ((!IsValidDmxFixtureChannelMapping(nMapping)) || (aUsedChannels[nChannel >> 3] & (1U << (nChannel & 7))) != 0)
                         {
                             return E_INVALIDARG;
                         }

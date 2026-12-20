@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Wrap an SRW lock in scoped shared and exclusive guards.
 class CReaderWriterMutex
 {
 public:
@@ -59,6 +60,32 @@ public:
 
     private:
         CReaderWriterMutex &m_cRwMutex;
+    };
+
+    class CAutoTryExclusiveLock
+    {
+    public:
+        explicit CAutoTryExclusiveLock(_In_ CReaderWriterMutex &cRwMutex) noexcept
+            : m_cRwMutex(cRwMutex), m_bAcquired(::TryAcquireSRWLockExclusive(&cRwMutex.m_sSRWLock))
+        {
+        }
+        CAutoTryExclusiveLock(_In_ const CAutoTryExclusiveLock &) = delete;
+        CAutoTryExclusiveLock &operator=(_In_ const CAutoTryExclusiveLock &) = delete;
+        ~CAutoTryExclusiveLock() noexcept
+        {
+            if (m_bAcquired)
+            {
+                ::ReleaseSRWLockExclusive(&m_cRwMutex.m_sSRWLock);
+            }
+        }
+        BOOL Acquired() const noexcept
+        {
+            return m_bAcquired;
+        }
+
+    private:
+        CReaderWriterMutex &m_cRwMutex;
+        BOOL m_bAcquired;
     };
 
 private:

@@ -6,6 +6,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own a Windows P-256 key used by the agreement and signature implementations.
 class CP256KeyPair
 {
 public:

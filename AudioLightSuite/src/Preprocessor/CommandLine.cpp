@@ -1,4 +1,5 @@
 #include "CommandLine.h"
+#include "Utils\Exception2HR.h"
 #include <stdio.h>
 
 // -----------------------------------------------------------------------------
@@ -9,6 +10,8 @@ static CmdLimeParameters sCmdLineParams;
 
 HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) noexcept
 {
+    HRESULT hRes;
+
     sCmdLineParams.strInputFilePathW.clear();
     sCmdLineParams.strOutputFilePathW.clear();
 
@@ -18,6 +21,7 @@ HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) n
         return E_INVALIDARG;
     }
 
+    // Reject duplicate or incomplete paths before starting media decoding.
     for (INT i = 1; i < argc; i++)
     {
         if (_wcsicmp(argvW[i], L"--input") == 0)
@@ -32,7 +36,14 @@ HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) n
                 fwprintf(stderr, L"Error 0x%08X: Missing or invalid input file.\n", (unsigned int)E_INVALIDARG);
                 return E_INVALIDARG;
             }
-            sCmdLineParams.strInputFilePathW = argvW[++i];
+            hRes = TranslateToHresult([&]()
+            {
+                sCmdLineParams.strInputFilePathW = argvW[++i];
+            });
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
         }
         else if (_wcsicmp(argvW[i], L"--output") == 0)
         {
@@ -46,7 +57,14 @@ HRESULT ParseCmdLimeParameters(_In_ INT argc, _In_reads_(argc) LPWSTR argvW[]) n
                 fwprintf(stderr, L"Error 0x%08X: Missing or invalid output file.\n", (unsigned int)E_INVALIDARG);
                 return E_INVALIDARG;
             }
-            sCmdLineParams.strOutputFilePathW = argvW[++i];
+            hRes = TranslateToHresult([&]()
+            {
+                sCmdLineParams.strOutputFilePathW = argvW[++i];
+            });
+            if (FAILED(hRes))
+            {
+                return hRes;
+            }
         }
         else
         {

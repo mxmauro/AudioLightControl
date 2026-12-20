@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Source Files">
@@ -31,9 +31,6 @@
     <Filter Include="Header Files\Common\Utils">
       <UniqueIdentifier>{8A3A7304-8D0C-4BE9-AB5E-46FC7F8F8B25}</UniqueIdentifier>
     </Filter>
-    <Filter Include="VCPkg">
-      <UniqueIdentifier>{5A406A67-1FDD-41C9-AAAC-122C29848FB5}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\Common\Audio\AudioAnalysis.cpp">
@@ -49,9 +46,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\Common\Utils\MathHelpers.cpp">
-      <Filter>Source Files\Common\Utils</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Common\Utils\WinRegistry.cpp">
       <Filter>Source Files\Common\Utils</Filter>
     </ClCompile>
     <ClCompile Include="..\Common\Utils\Timer.cpp">
@@ -77,9 +71,6 @@
     <ClInclude Include="..\Common\Utils\MathHelpers.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
-    <ClInclude Include="..\Common\Utils\WinRegistry.h">
-      <Filter>Header Files\Common\Utils</Filter>
-    </ClInclude>
     <ClInclude Include="..\Common\Utils\ComStart.h">
       <Filter>Header Files\Common\Utils</Filter>
     </ClInclude>
@@ -96,13 +87,5 @@
     <Image Include="AudioLightPreprocessor.ico">
       <Filter>Resource Files</Filter>
     </Image>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="..\..\vcpkg.json">
-      <Filter>VCPkg</Filter>
-    </None>
-    <None Include="..\..\vcpkg-configuration.json">
-      <Filter>VCPkg</Filter>
-    </None>
   </ItemGroup>
 </Project>

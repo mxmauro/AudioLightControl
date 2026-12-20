@@ -7,6 +7,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Detect treble transients and expose a short strobe output with diagnostics.
 class CTrebleStrobeAudioProcessor : public CBaseAudioProcessor
 {
 public:
@@ -77,9 +78,9 @@ public:
         return "TrebleStrobe";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
+    BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept final;
+    BOOL GetDiagnostics(_Out_writes_(24) float *lpfValues, _Out_ ULONGLONG &ullSample) const noexcept;
 
     BOOL HasWhiteColor() const noexcept final
     {
@@ -105,13 +106,6 @@ public:
         return (m_sCurrentState.sOutputRGB.r >= 128) ? TRUE : FALSE;
     }
 
-    BOOL HasCompactWhiteStrobeOutput() const noexcept final
-    {
-        return TRUE;
-    }
-
-    HRESULT OnPostAttachEvent() noexcept final;
-
     static Config GetDefaultConfig() noexcept
     {
         Config sDefaultConfig;
@@ -129,16 +123,6 @@ public:
         CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
 
         return m_sCurrentState.sOutputRGB;
-    }
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return 9 + GetOutputViewHeight();
     }
 
 private:
@@ -192,9 +176,6 @@ private:
     VOID ResolveCandidate(_In_ UINT64 ullCallbackQpcPosition) noexcept;
     VOID AppendEvent(_In_ const Event_t &sEvent) noexcept;
     float GetHistoryReinforcement(_In_ const Feature_t &sFeature) const noexcept;
-
-    VOID RenderStaticLabels() noexcept;
-    VOID RenderCurrentState() noexcept;
 
 private:
     Config m_sConfig{};

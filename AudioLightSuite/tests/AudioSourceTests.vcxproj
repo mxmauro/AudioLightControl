@@ -17,11 +17,6 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
-    <VcpkgRoot Condition="Exists('$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg')">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\.vcpkg</VcpkgRoot>
-    <VcpkgManifestRoot>$(ProjectDir)..\</VcpkgManifestRoot>
-    <VcpkgInstalledDir>$(ProjectDir)..\vcpkg_installed\</VcpkgInstalledDir>
-    <VcpkgTriplet>x64-windows-static</VcpkgTriplet>
     <OutDir>$(ProjectDir)..\obj\AudioSourceTests\</OutDir>
     <IntDir>$(ProjectDir)..\obj\AudioSourceTests\intermediate\</IntDir>
   </PropertyGroup>
@@ -33,16 +28,12 @@
       <ExceptionHandling>Sync</ExceptionHandling>
       <AdditionalIncludeDirectories>$(ProjectDir)..\src\Streamer;$(ProjectDir)..\src\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <Link><SubSystem>Console</SubSystem></Link>
+    <Link><SubSystem>Console</SubSystem><AdditionalDependencies>version.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="AudioSourceTests.cpp" />
     <ClCompile Include="..\src\Streamer\Audio\AudioCapture.cpp" />
-    <ClCompile Include="..\src\Streamer\Audio\AudioSourcePanel.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiFrameWindow.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiWindow.cpp" />
-    <ClCompile Include="..\src\Common\TUI\TUiWindowManager.cpp" />
-    <ClCompile Include="..\src\Common\Utils\FNV.cpp" />
+    <ClCompile Include="..\src\Streamer\Audio\AudioSourceController.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -19,4 +19,4 @@ frontend:
   bindings:
     output: src/bindings
 build:
-  output: build
+  output: bin

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+	<title>UV</title>
+	<path d="M7.5 17c0-3-3.5-4.2-3.5-8a8 8 0 0 1 16 0c0 3.8-3.5 5-3.5 8Z" fill="#9225ef" stroke="#df83ff" stroke-width="1.4" />
+	<path d="M8 19h8m-7 3h6" stroke="#aa72ff" stroke-width="2" stroke-linecap="round" />
+	<path
+		d="M7 7v3a2 2 0 0 0 4 0V7m2 0 2 5 2-5"
+		fill="none"
+		stroke="white"
+		stroke-width="1.5"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+	/>
+</svg>

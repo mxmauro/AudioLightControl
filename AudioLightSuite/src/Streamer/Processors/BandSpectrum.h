@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Map normalized frequency bands to colors across a strip.
 class CBandSpectrumAudioProcessor : public CBaseAudioProcessor
 {
 public:
@@ -21,9 +22,8 @@ public:
         return "BandSpectrum";
     }
 
-    VOID FirstRender() noexcept final;
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
+    BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept final;
 
     BOOL HasRGBStripColors() const noexcept final
     {
@@ -31,24 +31,6 @@ public:
     }
 
     VOID GetRGBStripColors(_Out_writes_(nColorCount) CBaseAudioProcessor::LPRGB lpsColors, _In_ SIZE_T nColorCount) const noexcept final;
-
-    BOOL GetBandSpectrumLevels(_Out_writes_(CAudioAnalyzer::BAND_COUNT) float afLevels[]) const noexcept final
-    {
-        GetBandLevels(afLevels);
-        return TRUE;
-    }
-
-    HRESULT OnPostAttachEvent() noexcept final;
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return 3;
-    }
 
 private:
     typedef struct CurrentState_s {
@@ -62,7 +44,6 @@ private:
     static VOID HueToRGB(_In_ float fHueDegrees, _Out_ float &fRed, _Out_ float &fGreen, _Out_ float &fBlue) noexcept;
 
     VOID GetBandLevels(_Out_writes_(CAudioAnalyzer::BAND_COUNT) float afBandRmsNorm[]) const noexcept;
-    VOID RenderStripPreview() noexcept;
 
 private:
     mutable CRwMutex m_cCurrentStateRwMutex;

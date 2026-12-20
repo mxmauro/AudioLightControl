@@ -3,9 +3,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "..\Processors\BaseAudioProcessor.h"
-#include "TUI\TUiWindow.h"
-#include "Utils\PersistantSettings.h"
 #include "Utils\Mutex.h"
+#include "Utils\RwMutex.h"
 #include <memory>
 #include <vector>
 
@@ -27,7 +26,8 @@ typedef struct ManualColorAction_s {
 
 // -----------------------------------------------------------------------------
 
-class CBaseLighting : public CTUiWindow, public CPersistantSettings
+// Share device status, manual actions, and nonblocking dashboard previews across lighting outputs.
+class CBaseLighting
 {
 protected:
     CBaseLighting(_In_ const CAudioProcessors &cAudioProcessors) noexcept;
@@ -42,8 +42,6 @@ public:
 
     HRESULT SetupDeviceInfo(_In_z_ LPCWSTR szDeviceNameW) noexcept;
 
-    ULONGLONG GetID() const noexcept final;
-
     virtual LPCSTR GetType() const noexcept = 0;
 
     LPCWSTR GetDeviceName() const noexcept
@@ -51,10 +49,8 @@ public:
         return m_szDeviceNameW;
     };
 
-    virtual HRESULT InitComm() noexcept;
-    virtual VOID DeinitComm() noexcept;
-
-    virtual VOID FirstRender() noexcept = 0;
+    HRESULT GetDeviceStatus(_Out_writes_(nSize) LPWSTR szStatusW, _In_ SIZE_T nSize, _Out_opt_ INT *lpiColor = nullptr) noexcept;
+    virtual BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) noexcept;
 
     virtual VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept = 0;
 
@@ -63,33 +59,25 @@ public:
     virtual BOOL SupportsManualColorActions() const noexcept;
     virtual HRESULT OnManualColorAction(_In_ const ManualColorAction_t &sAction) noexcept;
 
-    HRESULT OnPostAttachEvent() noexcept override;
-
 protected:
-    // Leave three client rows for device content and status inside the frame border.
-    static constexpr INT DEVICE_STATUS_ROW = 3;
-    static constexpr INT DEVICE_FRAME_HEIGHT = DEVICE_STATUS_ROW + 2;
-
     VOID SetDeviceStatus(_In_z_ LPCWSTR szReasonW, _In_ INT iColor) noexcept;
+    VOID PublishVisualization(_In_reads_(nColors) const CBaseAudioProcessor::RGB *lpColors, _In_ SIZE_T nColors) noexcept;
 
 protected:
     const CAudioProcessors &m_cAudioProcessors;
 
-    struct
-    {
+    struct {
         CMutex cMutex;
         WCHAR szTextW[128]{ L"Disconnected" };
-        SIZE_T nTextLen{ 12 };
         INT iTextColor{ 0 };
-        SIZE_T nTextOffset{ SIZE_MAX };
-        INT iLastVisibleStatusChars{ INT_MAX };
-        ULONGLONG ullLastRefreshMs{ 0 };
     } m_sDeviceStatus = {};
 
     LPWSTR m_szDeviceNameW{ nullptr };
 
 private:
-    VOID RenderDeviceStatus() noexcept;
+    CRwMutex m_cVisualizationLock;
+    BYTE m_auVisualization[72]{};
+    BOOL m_bVisualizationAvailable{ FALSE };
 };
 
 typedef std::vector<std::unique_ptr<CBaseLighting>> CLightingList;

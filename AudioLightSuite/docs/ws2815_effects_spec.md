@@ -2,7 +2,7 @@
 
 ## Goal and scope
 
-Implement **19 visual effects** that generate RGB values for a **single one-dimensional addressable LED strip**. Seven are music-reactive and twelve are autonomous. The rendering code must not require a matrix, stacked strips, physical layout, or LED-specific transport. The caller owns communication with the WS2815 device.
+Implement **17 visual effects** that generate RGB values for a **single one-dimensional addressable LED strip**. Six are music-reactive and eleven are autonomous. The rendering code must not require a matrix, stacked strips, physical layout, or LED-specific transport. The caller owns communication with the WS2815 device.
 
 Each effect renders an array of `N` RGB pixels (`0..255` per channel) for an arbitrary `N >= 1`. Use time-based animation so speed is independent of rendering frame rate. Prefer smooth, configurable animations with consistent behavior for 30, 60, or more updates per second. No audio synthesis, FFT, onset detection, or device protocol is required here: music-reactive effects consume already-extracted audio features.
 
@@ -24,7 +24,7 @@ Each effect renders an array of `N` RGB pixels (`0..255` per channel) for an arb
 - Apply configurable attack/release smoothing to continuous audio features. Use time constants rather than fixed per-frame interpolation amounts: `alpha = 1 - exp(-dt/tau)`.
 - If no audio data is available, music-reactive effects should remain stable or fade to an idle look rather than producing random false beats.
 
-## Music-reactive effects (M01–M07)
+## Music-reactive effects (M01–M05, M07)
 
 ### M01 — Elastic Progress Bar
 
@@ -66,14 +66,6 @@ Each effect renders an array of `N` RGB pixels (`0..255` per channel) for an arb
 
 **Parameters:** `sparkColors`, `sparkWidth`, `sparkLifetimeMs`, `hatSpawnCount`, `snareSpawnCount`, `densityCap`, `backgroundPalette`, `flashIntensity`.
 
-### M06 — Traveling Wave
-
-**Look:** Soft bands of brightness move along the strip as waves, without requiring physical vertical displacement.
-
-**Behavior:** Compute one or more spatial sine or Gaussian wave patterns. Animate their phase over time. Bass controls amplitude or wave width; mids can introduce a second wave; treble can add fine texture. Smooth audio modulation to prevent harsh flicker.
-
-**Parameters:** `palette`, `waveCount`, `wavelengthPixels`, `speed`, `bassAmplitude`, `midsAmplitude`, `trebleTexture`, `minBrightness`, `maxBrightness`.
-
 ### M07 — Beat-Triggered Color Sweep
 
 **Look:** On a strong beat, a new color enters at one end and progressively replaces the previous color.
@@ -82,7 +74,7 @@ Each effect renders an array of `N` RGB pixels (`0..255` per channel) for an arb
 
 **Parameters:** `palette`, `trigger`, `sweepDurationMs`, `direction`, `easing`, `retriggerPolicy`, `edgeSoftness`.
 
-## Autonomous effects (A01–A12)
+## Autonomous effects (A01–A10, A12)
 
 These must operate correctly without any audio input.
 
@@ -166,14 +158,6 @@ These must operate correctly without any audio input.
 
 **Parameters:** `palette`, `wipeDurationSeconds`, `holdSeconds`, `directionMode`, `edgeSoftness`, `colorSelectionMode`.
 
-### A11 — Aurora Flow
-
-**Look:** Slowly evolving bands of purple, blue, cyan, and green drift and blend across the strip.
-
-**Behavior:** Use low-frequency spatial gradients and time-varying phase/noise to create overlapping soft color regions. Avoid high-frequency flashing. Must be visually distinct from a simple uniformly rotating rainbow.
-
-**Parameters:** `palette`, `flowSpeed`, `spatialScale`, `blendSoftness`, `colorVariation`, `brightnessRange`.
-
 ### A12 — Particle Collision
 
 **Look:** Two or more colored particles travel toward each other, producing a brief flash where they meet.
@@ -184,7 +168,7 @@ These must operate correctly without any audio input.
 
 ## Shared configuration and acceptance criteria
 
-1. All 19 effect IDs are implemented, documented, and selectable independently.
+1. All 17 effect IDs are implemented, documented, and selectable independently.
 2. Every renderer returns **exactly N RGB triplets**, never a matrix. RGB values must be finite integers in `[0,255]`.
 3. Effects support `N=1`, short strips, and longer strips without index errors or divide-by-zero issues.
 4. Time-dependent motion uses elapsed time; tests with different frame rates produce visually equivalent positions and durations.
@@ -194,9 +178,9 @@ These must operate correctly without any audio input.
 8. A01 supports exactly the requested one/two/three moving dark-gap configurations, with wrap and bounce options.
 9. No effect requires multiple LED strips, 2D coordinates, or vertically stacked pixels.
 10. Provide unit tests for edge cases, time stepping, wrap/bounce boundaries, reproducible randomness, and event retriggering.
-11. Provide a simple software preview/test harness capable of displaying one horizontal row of colored squares for each effect; allow choosing an effect and adjusting parameters. A synthetic rhythm source can exercise M01–M07.
+11. Provide a simple software preview/test harness capable of displaying one horizontal row of colored squares for each effect; allow choosing an effect and adjusting parameters. A synthetic rhythm source can exercise M01–M05, M07.
 12. Keep output generation separate from WS2815 transport and hardware brightness/power constraints.
 
 ## Suggested Codex task
 
-> Implement the 19 single-strip RGB effects described in this specification. Start by proposing a small, extensible renderer interface and state model, then implement each effect with configurable defaults and deterministic tests. Keep effects independent of hardware transport and audio feature extraction. Generate one RGB array per frame, and include a simple horizontal-strip preview harness. Do not introduce a 2D matrix abstraction or assume multiple strips. Preserve the exact M01–M07 and A01–A12 IDs.
+> Implement the 19 single-strip RGB effects described in this specification. Start by proposing a small, extensible renderer interface and state model, then implement each effect with configurable defaults and deterministic tests. Keep effects independent of hardware transport and audio feature extraction. Generate one RGB array per frame, and include a simple horizontal-strip preview harness. Do not introduce a 2D matrix abstraction or assume multiple strips. Preserve the exact M01–M05, M07 and A01–A12 IDs.

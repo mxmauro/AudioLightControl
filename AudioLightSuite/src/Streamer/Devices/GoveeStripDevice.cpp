@@ -18,6 +18,7 @@ HRESULT CGoveeStripDevice::SetupEndpoint(_In_z_ LPCWSTR szHostAndPortW) noexcept
     SOCKET hSocket;
     HRESULT hRes;
 
+    // Prepare a working endpoint before replacing the current socket.
     hRes = ResolveEndpoint(szHostAndPortW, sDestination, iDestinationLen);
     if (FAILED(hRes))
     {
@@ -81,10 +82,12 @@ static HRESULT ResolveEndpoint(_In_z_ LPCWSTR szHostAndPortW, _Out_ SOCKADDR_STO
     {
         return E_INVALIDARG;
     }
+    // Separate a bracketed IPv6 address or a host name from its port.
     if (szHostAndPortW[0] == L'[')
     {
-        LPCWSTR szClosingBracketW = wcschr(szHostAndPortW, L']');
+        LPCWSTR szClosingBracketW;
 
+        szClosingBracketW = wcschr(szHostAndPortW, L']');
         if ((!szClosingBracketW) || szClosingBracketW[1] != L':')
         {
             return E_INVALIDARG;
@@ -94,8 +97,9 @@ static HRESULT ResolveEndpoint(_In_z_ LPCWSTR szHostAndPortW, _Out_ SOCKADDR_STO
     }
     else
     {
-        LPCWSTR szColonW = wcsrchr(szHostAndPortW, L':');
+        LPCWSTR szColonW;
 
+        szColonW = wcsrchr(szHostAndPortW, L':');
         if (!szColonW)
         {
             return E_INVALIDARG;

@@ -111,7 +111,9 @@ public:
     {
     public:
         CInputConfigCommandResult() = default;
-        explicit CInputConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError) {}
+        explicit CInputConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
+        {
+        }
         CInputConfigCommandResult(_In_ const CInputConfigCommandResult &) = delete;
         CInputConfigCommandResult(_Inout_ CInputConfigCommandResult &&) noexcept = default;
         ~CInputConfigCommandResult() = default;
@@ -135,7 +137,9 @@ public:
     {
     public:
         CLightingConfigCommandResult() = default;
-        explicit CLightingConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError) {}
+        explicit CLightingConfigCommandResult(_In_ HRESULT _hrInternalError) noexcept : CBaseCommandResult(_hrInternalError)
+        {
+        }
         CLightingConfigCommandResult(_In_ const CLightingConfigCommandResult &) = delete;
         CLightingConfigCommandResult(_Inout_ CLightingConfigCommandResult &&) noexcept = default;
         ~CLightingConfigCommandResult() = default;

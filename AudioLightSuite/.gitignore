@@ -12,4 +12,4 @@
 /bin/
 /data/
 /obj/
-/vcpkg_installed/
+/packages/

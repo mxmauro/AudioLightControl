@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+	<title>RGB strip</title>
+	<rect x="1.5" y="6" width="21" height="12" rx="3" fill="#29283e" stroke="#8885b0" />
+	<rect x="3.5" y="9" width="3" height="6" rx=".7" fill="#ff477b" />
+	<rect x="8" y="9" width="3" height="6" rx=".7" fill="#ffb52e" />
+	<rect x="12.5" y="9" width="3" height="6" rx=".7" fill="#72f45a" />
+	<rect x="17" y="9" width="3" height="6" rx=".7" fill="#36cfff" />
+</svg>

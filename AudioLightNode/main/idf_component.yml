@@ -10,4 +10,4 @@ dependencies:
     version: "v0.6.0"
   mxmauro/esp-iot-comm:
     git: https://github.com/mxmauro/esp-iot-comm.git
-    version: "v0.11.3"
+    version: "v0.11.4"

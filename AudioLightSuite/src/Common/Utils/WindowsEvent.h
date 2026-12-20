@@ -5,6 +5,7 @@
 
 // -----------------------------------------------------------------------------
 
+// Own a Windows event handle and close it when the wrapper is destroyed.
 class CWindowsEvent
 {
 public:

@@ -23,7 +23,7 @@ public:
         float fKickBassPowerThreshold{ 0.8f };
         float fHiHatsSparkleAirPowerThreshold{ 0.8f };
 
-        // Defaults tuned for “progressive house” feel @ ~10ms updates
+        // Defaults tuned for "progressive house" feel @ ~10ms updates
         float fPowerGamma{ 0.80f };
         float fPowerMin{ 0.02f };
         float fPowerMax{ 0.95f };
@@ -64,10 +64,9 @@ public:
         return "SpectrumColor";
     }
 
-    VOID FirstRender() noexcept final;
-
     VOID Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept final;
-    VOID TimerTick() noexcept final;
+    BOOL GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept final;
+    BOOL GetDiagnostics(_Out_writes_(24) float *lpfValues) const noexcept;
 
     BOOL HasRGBColor() const noexcept final
     {
@@ -86,18 +85,6 @@ public:
         return sColor;
     }
 
-    BOOL GetSpectrumColorLevels(_Out_ float &fValue, _Out_ float &fWhite, _Out_ float &fMaster) const noexcept final
-    {
-        CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
-
-        fValue = m_sCurrentState.fValue;
-        fWhite = m_sCurrentState.fWhite;
-        fMaster = m_sCurrentState.fMaster;
-        return TRUE;
-    }
-
-    HRESULT OnPostAttachEvent() noexcept final;
-
     static Config GetDefaultConfig()
     {
         Config sDefaultConfig;
@@ -110,16 +97,6 @@ public:
         CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
 
         return m_sCurrentState.sOutputRGB;
-    }
-
-    INT GetDefaultWidth() const noexcept final
-    {
-        return 44;
-    }
-
-    INT GetDefaultHeight() const noexcept final
-    {
-        return 17 + GetOutputViewHeight();
     }
 
 private:
@@ -154,9 +131,6 @@ private:
 private:
     VOID PaletteColor(_In_ float t, _Out_ float &r, _Out_ float &g, _Out_ float &b) noexcept;
     float NextRand() noexcept;
-
-    VOID RenderStaticLabels() noexcept;
-    VOID RenderCurrentState() noexcept;
 
 private:
     Config m_sConfig{};

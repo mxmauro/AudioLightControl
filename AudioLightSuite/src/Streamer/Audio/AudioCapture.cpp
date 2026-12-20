@@ -74,10 +74,11 @@ CAudioCapture::~CAudioCapture() noexcept
 HRESULT CAudioCapture::Initialize(_In_ Config &cConfig) noexcept
 {
     WAVEFORMATEX *lpClosestMatch = nullptr;
-    BOOL bProcessLoopback = (cConfig.bInputCapture == FALSE && cConfig.dwPid != 0);
+    BOOL bProcessLoopback;
     BOOL bFormatSelected = FALSE;
     HRESULT hRes;
 
+    bProcessLoopback = (cConfig.bInputCapture == FALSE && cConfig.dwPid != 0);
     Finalize();
 
     if (!(cConfig.OnAudioDataCallback && cConfig.OnErrorCallback))
@@ -143,7 +144,7 @@ HRESULT CAudioCapture::Initialize(_In_ Config &cConfig) noexcept
             {
                 // The process-loopback virtual client does not implement IsFormatSupported.
                 hRes = m_cAudioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, hnsRequestedBufferDuration, 0,
-                                                 &m_sWaveFormatExt.Format, nullptr);
+                                                  &m_sWaveFormatExt.Format, nullptr);
                 if (SUCCEEDED(hRes))
                 {
                     bFormatSelected = TRUE;
@@ -189,7 +190,7 @@ HRESULT CAudioCapture::Initialize(_In_ Config &cConfig) noexcept
     if (!bProcessLoopback)
     {
         hRes = m_cAudioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, (cConfig.bInputCapture != FALSE) ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK,
-                                         hnsRequestedBufferDuration, 0, &m_sWaveFormatExt.Format, nullptr);
+                                          hnsRequestedBufferDuration, 0, &m_sWaveFormatExt.Format, nullptr);
     }
     if (FAILED(hRes))
     {
@@ -275,7 +276,10 @@ VOID CAudioCapture::ThreadProc() noexcept
 
     if (!cComStart.Succeeded())
     {
-        m_OnErrorCallback(cComStart.HResult());
+        (void)TranslateToHresult([&]()
+        {
+            m_OnErrorCallback(cComStart.HResult());
+        });
         return;
     }
 
@@ -345,10 +349,20 @@ VOID CAudioCapture::ThreadProc() noexcept
                 ulOffset = 0;
                 while (ulOffset < ulFramesCount)
                 {
-                    UINT32 ulChunk = (std::min)(ulMaxChunkFrames, ulFramesCount - ulOffset);
+                    UINT32 ulChunk;
 
-                    DeliverFrameData(m_vecFramesBuffer.data() + ulOffset, ulChunk, ullDevicePosition + ulOffset, ullCaptureQpcPosition);
+                    ulChunk = (std::min)(ulMaxChunkFrames, ulFramesCount - ulOffset);
+                    hRes = DeliverFrameData(m_vecFramesBuffer.data() + ulOffset, ulChunk, ullDevicePosition + ulOffset,
+                                            ullCaptureQpcPosition);
+                    if (FAILED(hRes))
+                    {
+                        break;
+                    }
                     ulOffset += ulChunk;
+                }
+                if (FAILED(hRes))
+                {
+                    break;
                 }
             }
 
@@ -367,12 +381,15 @@ VOID CAudioCapture::ThreadProc() noexcept
 
     if (FAILED(hRes))
     {
-        m_OnErrorCallback(hRes);
+        (void)TranslateToHresult([&]()
+        {
+            m_OnErrorCallback(hRes);
+        });
     }
 }
 
-VOID CAudioCapture::DeliverFrameData(_In_reads_(ulFramesCount) const float *lpfFrames, _In_ UINT32 ulFramesCount,
-                                     _In_ UINT64 ullDevicePosition, _In_ UINT64 ullCaptureQpcPosition) noexcept
+HRESULT CAudioCapture::DeliverFrameData(_In_reads_(ulFramesCount) const float *lpfFrames, _In_ UINT32 ulFramesCount,
+                                        _In_ UINT64 ullDevicePosition, _In_ UINT64 ullCaptureQpcPosition) noexcept
 {
     constexpr UINT32 ulOutputRate = 48000;
     const UINT32 ulInputRate = m_sWaveFormatExt.Format.nSamplesPerSec;
@@ -380,16 +397,22 @@ VOID CAudioCapture::DeliverFrameData(_In_reads_(ulFramesCount) const float *lpfF
 
     if (ulInputRate == ulOutputRate)
     {
-        m_OnAudioDataCallback(lpfFrames, ulFramesCount, ullDevicePosition, ullCaptureQpcPosition);
-        return;
+        return TranslateToHresult([&]()
+        {
+            m_OnAudioDataCallback(lpfFrames, ulFramesCount, ullDevicePosition, ullCaptureQpcPosition);
+        });
     }
 
     ulOutputCount = static_cast<UINT32>(m_cResampler.Process(lpfFrames, ulFramesCount, ulInputRate, m_vecResampledBuffer.data(),
-                                                             m_vecResampledBuffer.size()));
+                                                            m_vecResampledBuffer.size()));
     if (ulOutputCount != 0)
     {
-        m_OnAudioDataCallback(m_vecResampledBuffer.data(), ulOutputCount, ullDevicePosition, ullCaptureQpcPosition);
+        return TranslateToHresult([&]()
+        {
+            m_OnAudioDataCallback(m_vecResampledBuffer.data(), ulOutputCount, ullDevicePosition, ullCaptureQpcPosition);
+        });
     }
+    return S_OK;
 }
 
 VOID CAudioCapture::ConvertFrameData(_In_ LPBYTE lpData, _In_ UINT32 ulFramesCount) noexcept
@@ -800,7 +823,9 @@ ULONG STDMETHODCALLTYPE CCActivateAudioInterfaceAsyncCallback::AddRef() noexcept
 
 ULONG STDMETHODCALLTYPE CCActivateAudioInterfaceAsyncCallback::Release() noexcept
 {
-    ULONG uRefs = static_cast<ULONG>(::InterlockedDecrement(&m_lRefs));
+    ULONG uRefs;
+
+    uRefs = static_cast<ULONG>(::InterlockedDecrement(&m_lRefs));
     if (!uRefs)
     {
         delete this;

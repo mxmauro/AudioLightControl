@@ -1,5 +1,5 @@
 #include "SpectrumColor.h"
-#include "TUI\TUiFrameWindow.h"
+#include <cstring>
 
 // -----------------------------------------------------------------------------
 
@@ -8,43 +8,30 @@ VOID CSpectrumColorAudioProcessor::Initialize(_In_ Config &sConfig) noexcept
     m_sConfig = sConfig;
 }
 
-VOID CSpectrumColorAudioProcessor::FirstRender() noexcept
-{
-    _ASSERT(m_lpTerminalControl);
-    RenderStaticLabels();
-    RenderCurrentState();
-    RenderOutputView();
-}
-
-HRESULT CSpectrumColorAudioProcessor::OnPostAttachEvent() noexcept
-{
-    CTUiFrameWindow *lpFrameWindow;
-
-    lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
-    if (lpFrameWindow)
-    {
-        return lpFrameWindow->SetCaption(L"Spectrum Color");
-    }
-
-    return S_OK;
-}
-
 VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &sFrame) noexcept
 {
+    float fBlockTime;
+    float fSubKickThumpRMS, fKickBassRMS, fMidBodyRMS, fHiHatsSparkleAirRMS;
+    float fPowerRMS, fHiHatsSparkleAirPowerRMS;
+    float fBaseR, fBaseG, fBaseB;
+    float fPowerN, fValue, fGray, fR, fG, fB;
+    float fOnset, fRand, fTwinkle, fWhite;
+    float fSparkIn;
+    BOOL bUsingMidBodyAsPower = FALSE;
+
     if (sFrame.ulSamplesCount == 0)
     {
         return;
     }
 
-    float fBlockTime = sFrame.fBlockTimeSec;
+    fBlockTime = sFrame.fBlockTimeSec;
 
-    float fSubKickThumpRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_SUB_KICK_THUMP_INDEX];
-    float fKickBassRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_KICK_BASS_INDEX];
-    float fMidBodyRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_MID_BODY_INDEX];
-    float fHiHatsSparkleAirRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_HI_HATS_SPARKLE_AIR_INDEX];
+    fSubKickThumpRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_SUB_KICK_THUMP_INDEX];
+    fKickBassRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_KICK_BASS_INDEX];
+    fMidBodyRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_MID_BODY_INDEX];
+    fHiHatsSparkleAirRMS = sFrame.fBandRmsNorm[CAudioAnalyzer::BAND_HI_HATS_SPARKLE_AIR_INDEX];
+    fPowerRMS = 0.0f;
 
-    float fPowerRMS = 0.0f;
-    BOOL bUsingMidBodyAsPower = FALSE;
     if (m_fSubKickThumpValidityTimer > MATH_EPSILON)
     {
         fPowerRMS = m_fSubKickThumpDecayTimer / m_sConfig.fInitialDecayTimer;
@@ -95,7 +82,7 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
         bUsingMidBodyAsPower = TRUE;
     }
 
-    float fHiHatsSparkleAirPowerRMS = 0.0f;
+    fHiHatsSparkleAirPowerRMS = 0.0f;
     if (m_fHiHatsSparkleAirValidityTimer > MATH_EPSILON)
     {
         fHiHatsSparkleAirPowerRMS = m_fHiHatsSparkleAirDecayTimer / m_sConfig.fInitialDecayTimer;
@@ -122,41 +109,43 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
 
     // Update hue rotation; mid drives speed
     const float fSpeed = MathHelpers::Lerp(m_sConfig.fHueSpeedMin, m_sConfig.fHueSpeedMax, fMidBodyRMS);
+
     m_fLightsHuePhase += fSpeed * fBlockTime;
     m_fLightsHuePhase = MathHelpers::Frac(m_fLightsHuePhase);
 
     // Base color from rotating palette
-    float fBaseR, fBaseG, fBaseB;
     PaletteColor(m_fLightsHuePhase, fBaseR, fBaseG, fBaseB); // 0..1
 
     // Bass -> brightness (value) with gamma + clamp range
-    float fPowerN = MathHelpers::RemapClamp(fPowerRMS, m_sConfig.fPowerMin, m_sConfig.fPowerMax);
+    fPowerN = MathHelpers::RemapClamp(fPowerRMS, m_sConfig.fPowerMin, m_sConfig.fPowerMax);
+
     fPowerN = powf(fPowerN, m_sConfig.fPowerGamma); // "gamma" shaping
 
     // Mid body slightly boosts brightness/saturation so the body feels alive
-    float fValue = MathHelpers::Clamp(fPowerN);
+    fValue = MathHelpers::Clamp(fPowerN);
     // float fSatBoost = MathHelpers::Clamp(fMidBodyRMS * m_sConfig.fMidBodySaturationBoost);
 
-    // Apply “saturation boost” by pulling color away from gray
-    float fGray = (fBaseR + fBaseG + fBaseB) * (1.0f / 3.0f);
+    // Apply "saturation boost" by pulling color away from gray
+    fGray = (fBaseR + fBaseG + fBaseB) * (1.0f / 3.0f);
+
     fBaseR = MathHelpers::Clamp(fGray + (fBaseR - fGray));
     fBaseG = MathHelpers::Clamp(fGray + (fBaseG - fGray));
     fBaseB = MathHelpers::Clamp(fGray + (fBaseB - fGray));
 
-    float fR = fBaseR * fValue;
-    float fG = fBaseG * fValue;
-    float fB = fBaseB * fValue;
+    fR = fBaseR * fValue;
+    fG = fBaseG * fValue;
+    fB = fBaseB * fValue;
 
     // Treble -> white sparks (fast, glittery)
     // Smooth treble a bit, then use "excess" as an onset measure
     m_fLightsHiHatsSparkleAirSmooth =
         m_fLightsHiHatsSparkleAirSmooth + (fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth) * 0.12f;
 
-    float fOnset =
+    fOnset =
         (fHiHatsSparkleAirPowerRMS > m_fLightsHiHatsSparkleAirSmooth) ? fHiHatsSparkleAirPowerRMS - m_fLightsHiHatsSparkleAirSmooth : 0.0f;
 
     // Gate + gain
-    float fSparkIn = 0.0f;
+    fSparkIn = 0.0f;
     if (fHiHatsSparkleAirPowerRMS > m_sConfig.fSparkThreshold)
     {
         fSparkIn = MathHelpers::Clamp(fOnset * m_sConfig.fSparkGain);
@@ -164,8 +153,8 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
 
     // Add some randomness so it "sparks" instead of turning uniformly white
     // (random only matters when treble is present)
-    float fRand = NextRand();
-    float fTwinkle = MathHelpers::Clamp((fRand - 0.6f) * 2.5f); // mostly 0, sometimes >0
+    fRand = NextRand();
+    fTwinkle = MathHelpers::Clamp((fRand - 0.6f) * 2.5f); // mostly 0, sometimes >0
     fSparkIn = MathHelpers::Clamp(fSparkIn + fTwinkle * fHiHatsSparkleAirPowerRMS * 0.35f);
 
     // Attack/release for spark envelope
@@ -180,7 +169,7 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
 
     m_fLightsSpark = MathHelpers::Clamp(m_fLightsSpark);
 
-    float fWhite = MathHelpers::Clamp(m_fLightsSpark * m_sConfig.fSparkWhiteMax);
+    fWhite = MathHelpers::Clamp(m_fLightsSpark * m_sConfig.fSparkWhiteMax);
 
     // Additive white overlay, then clamp
     fR = MathHelpers::Clamp(fR + fWhite);
@@ -227,71 +216,66 @@ VOID CSpectrumColorAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &s
     }
 }
 
-VOID CSpectrumColorAudioProcessor::TimerTick() noexcept
+BOOL CSpectrumColorAudioProcessor::GetDiagnostics(_Out_writes_(24) float *lpfValues) const noexcept
 {
-    if (!m_lpTerminalControl)
+    if (!lpfValues)
     {
-        return;
+        return FALSE;
     }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateMutex);
 
-    RenderCurrentState();
-    RenderOutputView();
+    if (!lock.Acquired())
+    {
+        return FALSE;
+    }
+    const CurrentState_t &sCurrentState = m_sCurrentState;
+    const float aValues[24] = { sCurrentState.fSubKickThumpRMS,
+                                sCurrentState.fKickBassRMS,
+                                sCurrentState.fMidBodyRMS,
+                                sCurrentState.fHiHatsSparkleAirRMS,
+                                sCurrentState.fPowerRMS,
+                                static_cast<float>(sCurrentState.bUsingMidBodyAsPower),
+                                sCurrentState.fSubKickThumpValidityTimer,
+                                sCurrentState.fSubKickThumpDecayTimer,
+                                sCurrentState.fKickBassValidityTimer,
+                                sCurrentState.fKickBassDecayTimer,
+                                sCurrentState.fBaseRed,
+                                sCurrentState.fBaseGreen,
+                                sCurrentState.fBaseBlue,
+                                sCurrentState.fHuePhase,
+                                sCurrentState.fHueSpeed,
+                                sCurrentState.fValue,
+                                sCurrentState.fWhite,
+                                sCurrentState.fHiHatsSparkleAirPowerRMS,
+                                sCurrentState.fSparkSmooth,
+                                sCurrentState.fOnset,
+                                sCurrentState.fSparkIn,
+                                sCurrentState.fSpark,
+                                sCurrentState.fTwinkle,
+                                sCurrentState.fMaster };
+    memcpy(lpfValues, aValues, sizeof(aValues));
+    return TRUE;
 }
 
-VOID CSpectrumColorAudioProcessor::RenderStaticLabels() noexcept
+BOOL CSpectrumColorAudioProcessor::GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept
 {
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[96mRMS Bands\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;1H\x1b[97mSub Kick:\x1b[0m\x1b[2;19H\x1b[97mKick Bass:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;1H\x1b[97mMid Body:\x1b[0m\x1b[3;19H\x1b[97mHi-Hat:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;1H\x1b[96mPower\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;1H\x1b[97mPower:\x1b[0m\x1b[5;15H\x1b[97mMid Power:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;1H\x1b[97mSub  Valid:\x1b[0m\x1b[6;20H\x1b[97mDecay:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;1H\x1b[97mBass Valid:\x1b[0m\x1b[7;20H\x1b[97mDecay:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[8;1H\x1b[96mColor\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[9;1H\x1b[97mBase RGB:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[10;1H\x1b[97mHue:\x1b[0m\x1b[10;16H\x1b[97mSpeed:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[11;1H\x1b[97mValue:\x1b[0m\x1b[11;16H\x1b[97mWhite:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[12;1H\x1b[96mSpark\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[13;1H\x1b[97mSource:\x1b[0m\x1b[13;16H\x1b[97mSmooth:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[14;1H\x1b[97mOnset:\x1b[0m\x1b[14;16H\x1b[97mInput:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[15;1H\x1b[97mSpark:\x1b[0m\x1b[15;16H\x1b[97mTwinkle:\x1b[0m");
-}
-
-VOID CSpectrumColorAudioProcessor::RenderCurrentState() noexcept
-{
-    CurrentState_t sCurrentState;
-
+    if (!lpColors)
     {
-        CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
-
-        sCurrentState = m_sCurrentState;
+        return FALSE;
     }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateMutex);
 
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;11H%6.4f\x1b[2;30H%6.4f", sCurrentState.fSubKickThumpRMS,
-                                     sCurrentState.fKickBassRMS);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;11H%6.4f\x1b[3;30H%6.4f", sCurrentState.fMidBodyRMS,
-                                     sCurrentState.fHiHatsSparkleAirRMS);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;8H%5.3f\x1b[5;26H%ls", sCurrentState.fPowerRMS,
-                                     (sCurrentState.bUsingMidBodyAsPower != FALSE) ? L"YES" : L"NO ");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;13H%5.3f\x1b[6;27H%5.3f", sCurrentState.fSubKickThumpValidityTimer,
-                                     sCurrentState.fSubKickThumpDecayTimer);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;13H%5.3f\x1b[7;27H%5.3f", sCurrentState.fKickBassValidityTimer,
-                                     sCurrentState.fKickBassDecayTimer);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[9;11H%5.2f\x1b[9;17H%5.2f\x1b[9;23H%5.2f", sCurrentState.fBaseRed,
-                                     sCurrentState.fBaseGreen, sCurrentState.fBaseBlue);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[10;8H%5.3f\x1b[10;23H%5.3f", sCurrentState.fHuePhase,
-                                     sCurrentState.fHueSpeed);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[11;8H%5.3f\x1b[11;23H%5.3f", sCurrentState.fValue,
-                                     sCurrentState.fWhite);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[13;9H%5.3f\x1b[13;25H%5.3f", sCurrentState.fHiHatsSparkleAirPowerRMS,
-                                     sCurrentState.fSparkSmooth);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[14;9H%5.3f\x1b[14;25H%5.3f", sCurrentState.fOnset,
-                                     sCurrentState.fSparkIn);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[15;9H%5.3f\x1b[15;25H%5.3f", sCurrentState.fSpark,
-                                     sCurrentState.fTwinkle);
+    if (!lock.Acquired())
+    {
+        return FALSE;
+    }
+    for (SIZE_T n = 0; n < 24; n++)
+    {
+        lpColors[n * 3] = m_sCurrentState.sOutputRGB.r;
+        lpColors[n * 3 + 1] = m_sCurrentState.sOutputRGB.g;
+        lpColors[n * 3 + 2] = m_sCurrentState.sOutputRGB.b;
+    }
+    return TRUE;
 }
 
 // Rotating palette: red->yellow->green->cyan->blue->magenta->red
@@ -299,8 +283,8 @@ void CSpectrumColorAudioProcessor::PaletteColor(_In_ float t, _Out_ float &r, _O
 {
     // 6 segments
     const float seg = t * 6.0f;
-    int i = (int)seg;
-    float f = seg - (float)i;
+    int i;
+    float f;
 
     // Anchor colors
     // 0: R(1,0,0)
@@ -312,6 +296,8 @@ void CSpectrumColorAudioProcessor::PaletteColor(_In_ float t, _Out_ float &r, _O
     // 6: R(1,0,0)
     float r0 = 0, g0 = 0, b0 = 0, r1 = 0, g1 = 0, b1 = 0;
 
+    i = (int)seg;
+    f = seg - (float)i;
     switch (i)
     {
     default:
@@ -373,13 +359,16 @@ void CSpectrumColorAudioProcessor::PaletteColor(_In_ float t, _Out_ float &r, _O
 float CSpectrumColorAudioProcessor::NextRand() noexcept
 {
     // xorshift32
-    UINT32 x = m_ulRng;
+    UINT32 x, v;
+
+    x = m_ulRng;
     x ^= (x << 13);
     x ^= (x >> 17);
     x ^= (x << 5);
     m_ulRng = x;
 
     // Convert top 24 bits to [0,1)
-    UINT32 v = (x >> 8) & 0x00FFFFFFu;
+    v = (x >> 8) & 0x00FFFFFFu;
+
     return (float)v * (1.0f / 16777216.0f);
 }

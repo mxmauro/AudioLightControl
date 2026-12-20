@@ -1,8 +1,8 @@
 #include "TrebleStrobe.h"
-#include "TUI\TUiFrameWindow.h"
 #include "Utils\Exception2HR.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <new>
 
 // -----------------------------------------------------------------------------
@@ -14,8 +14,6 @@ static float RangeEnergy(_In_ const std::vector<float> &vecMagnitudes, _In_ UINT
 static float RangeFlux(_In_ const std::vector<float> &vecMagnitudes, _In_ const std::vector<float> &vecPreviousMagnitudes,
                        _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate, _In_ float fStartHz,
                        _In_ float fEndHz) noexcept;
-static LPCWSTR GetEventReasonText(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept;
-static LPCWSTR GetEventReasonColor(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept;
 
 // -----------------------------------------------------------------------------
 
@@ -35,6 +33,7 @@ HRESULT CTrebleStrobeAudioProcessor::Initialize(_In_ const Config &sConfig, _In_
         return E_INVALIDARG;
     }
 
+    // Allocate the analysis windows before publishing the new processor configuration.
     hRes = TranslateToHresult([&]()
     {
         const UINT32 ulMagnitudeCount = sConfig.ulStftWindowSamples / 2 + 1;
@@ -93,27 +92,6 @@ HRESULT CTrebleStrobeAudioProcessor::Initialize(_In_ const Config &sConfig, _In_
     m_sCandidate = {};
     m_sLastEvent = {};
     m_sCurrentRGB = {};
-    return S_OK;
-}
-
-VOID CTrebleStrobeAudioProcessor::FirstRender() noexcept
-{
-    _ASSERT(m_lpTerminalControl);
-    RenderStaticLabels();
-    RenderCurrentState();
-    RenderOutputView();
-}
-
-HRESULT CTrebleStrobeAudioProcessor::OnPostAttachEvent() noexcept
-{
-    CTUiFrameWindow *lpFrameWindow;
-
-    lpFrameWindow = dynamic_cast<CTUiFrameWindow *>(ParentWindow());
-    if (lpFrameWindow)
-    {
-        return lpFrameWindow->SetCaption(L"Treble Strobe");
-    }
-
     return S_OK;
 }
 
@@ -192,25 +170,62 @@ VOID CTrebleStrobeAudioProcessor::Process(_In_ const CAudioAnalyzer::Frame_t &sF
     }
 }
 
-VOID CTrebleStrobeAudioProcessor::TimerTick() noexcept
+BOOL CTrebleStrobeAudioProcessor::GetDiagnostics(_Out_writes_(24) float *lpfValues, _Out_ ULONGLONG &ullSample) const noexcept
 {
-    if (!m_lpTerminalControl)
+    if (!lpfValues)
     {
-        return;
+        return FALSE;
     }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateMutex);
 
-    RenderCurrentState();
-    RenderOutputView();
+    if (!lock.Acquired())
+    {
+        return FALSE;
+    }
+    const CurrentState_t &sCurrentState = m_sCurrentState;
+    const Event_t &sEvent = sCurrentState.sLastEvent;
+    const float aValues[24] = { static_cast<float>(sEvent.eReason),
+                                sEvent.fHiHatConfidence,
+                                sEvent.fCymbalConfidence,
+                                sEvent.fFlashConfidence,
+                                sEvent.fVocalEvidence,
+                                sEvent.fSnareEvidence,
+                                sEvent.fGuitarEvidence,
+                                sEvent.fHighFlatness,
+                                sEvent.fHighToMidRatio,
+                                sCurrentState.fLastAdaptiveThreshold,
+                                sCurrentState.fLastCandidateSignal,
+                                sEvent.fCaptureBlockingMs,
+                                sEvent.fLookAheadMs,
+                                sEvent.fComputationMs };
+    ullSample = sEvent.ullSampleIndex;
+    memcpy(lpfValues, aValues, sizeof(aValues));
+    return TRUE;
+}
+
+BOOL CTrebleStrobeAudioProcessor::GetVisualization(_Out_writes_bytes_(72) BYTE *lpColors) const noexcept
+{
+    if (!lpColors)
+    {
+        return FALSE;
+    }
+    CRwMutex::CAutoTrySharedLock lock(m_cCurrentStateMutex);
+
+    if (!lock.Acquired())
+    {
+        return FALSE;
+    }
+    memset(lpColors, m_sCurrentState.sOutputRGB.r, 72);
+    return TRUE;
 }
 
 BOOL CTrebleStrobeAudioProcessor::ComputeSpectralHop(_In_ ULONGLONG ullHopEndSample, _In_ UINT64 ullCaptureQpcPosition,
                                                      _In_ UINT64 ullCallbackQpcPosition, _Out_ Feature_t &sFeature) noexcept
 {
-    double lfWindowMean = 0.0;
-    double lfLogMagnitude = 0.0;
-    double lfHighMagnitude = 0.0;
+    double lfWindowMean, lfLogMagnitude, lfHighMagnitude;
     UINT32 ulHighBinCount = 0;
 
+    lfWindowMean = lfLogMagnitude = lfHighMagnitude = 0.0;
     UNREFERENCED_PARAMETER(ullCaptureQpcPosition);
     UNREFERENCED_PARAMETER(ullCallbackQpcPosition);
 
@@ -229,15 +244,18 @@ BOOL CTrebleStrobeAudioProcessor::ComputeSpectralHop(_In_ ULONGLONG ullHopEndSam
     for (UINT32 i = 0; i < m_sConfig.ulStftWindowSamples; i++)
     {
         const UINT32 ulRingIndex = (m_ulRingWriteIndex + i) % m_sConfig.ulStftWindowSamples;
+
         m_vecFftWork[i] = std::complex<float>((m_vecPcmRing[ulRingIndex] - fWindowMean) * m_vecHannWindow[i], 0.0f);
     }
 
     for (UINT32 i = 1; i < m_sConfig.ulStftWindowSamples; i++)
     {
-        UINT32 ulBit = m_sConfig.ulStftWindowSamples >> 1;
+        UINT32 ulBit;
         UINT32 ulReversed = 0;
-        UINT32 ulTemp = i;
+        UINT32 ulTemp;
 
+        ulBit = m_sConfig.ulStftWindowSamples >> 1;
+        ulTemp = i;
         while (ulBit > 0)
         {
             if ((ulTemp & 1U) != 0)
@@ -504,51 +522,6 @@ float CTrebleStrobeAudioProcessor::GetHistoryReinforcement(_In_ const Feature_t 
     return (ulSimilarAcceptedCount >= 2) ? 0.05f : 0.0f;
 }
 
-VOID CTrebleStrobeAudioProcessor::RenderStaticLabels() noexcept
-{
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;1H\x1b[97mEvent:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(),
-                                     L"\x1b[2;1H\x1b[97mHat:\x1b[0m\x1b[2;14H\x1b[97mCymbal:\x1b[0m\x1b[2;28H\x1b[97mFlash:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(),
-                                     L"\x1b[3;1H\x1b[97mVoice:\x1b[0m\x1b[3;14H\x1b[97mSnare:\x1b[0m\x1b[3;28H\x1b[97mGuitar:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;1H\x1b[97mFlat:\x1b[0m\x1b[4;14H\x1b[97mH/M:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;1H\x1b[97mGate:\x1b[0m\x1b[5;17H\x1b[97mSignal:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;1H\x1b[97mLatency:\x1b[0m\x1b[6;19H\x1b[97mLook:\x1b[0m");
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;1H\x1b[97mCalc:\x1b[0m");
-}
-
-VOID CTrebleStrobeAudioProcessor::RenderCurrentState() noexcept
-{
-    CurrentState_t sCurrentState;
-
-    {
-        CRwMutex::CAutoSharedLock lock(m_cCurrentStateMutex);
-
-        sCurrentState = m_sCurrentState;
-    }
-
-    const Event_t &sEvent = sCurrentState.sLastEvent;
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[1;8H%-10llu  %ls%ls\x1b[0m", sEvent.ullSampleIndex,
-                                     GetEventReasonColor(sEvent.eReason), GetEventReasonText(sEvent.eReason));
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[2;8H%4.2f\x1b[2;22H%4.2f\x1b[2;36H%4.2f", sEvent.fHiHatConfidence,
-                                     sEvent.fCymbalConfidence, sEvent.fFlashConfidence);
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[3;8H%4.2f\x1b[3;22H%4.2f\x1b[3;36H%4.2f", sEvent.fVocalEvidence,
-                                     sEvent.fSnareEvidence, sEvent.fGuitarEvidence);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[4;8H%4.2f\x1b[4;22H%4.2f", sEvent.fHighFlatness,
-                                     sEvent.fHighToMidRatio);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[5;7H%8.5f\x1b[5;25H%8.5f", sCurrentState.fLastAdaptiveThreshold,
-                                     sCurrentState.fLastCandidateSignal);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[6;10H%5.2fms\x1b[6;25H%5.2fms", sEvent.fCaptureBlockingMs,
-                                     sEvent.fLookAheadMs);
-
-    m_lpTerminalControl->PrintRegion(GetClientRegionHandle(), L"\x1b[7;7H%5.2fms", sEvent.fComputationMs);
-}
-
 // -----------------------------------------------------------------------------
 
 static BOOL IsPowerOfTwo(_In_ UINT32 ulValue) noexcept
@@ -566,9 +539,10 @@ static UINT32 MillisecondsToSamples(_In_ UINT32 ulMilliseconds, _In_ UINT32 ulSa
 static float RangeEnergy(_In_ const std::vector<float> &vecMagnitudes, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate,
                          _In_ float fStartHz, _In_ float fEndHz) noexcept
 {
-    double lfEnergy = 0.0;
+    double lfEnergy;
     UINT32 ulCount = 0;
 
+    lfEnergy = 0.0;
     for (UINT32 i = 1; i < vecMagnitudes.size(); i++)
     {
         const float fFrequency = static_cast<float>(i) * static_cast<float>(ulSampleRate) / static_cast<float>(ulWindowSamples);
@@ -586,9 +560,9 @@ static float RangeFlux(_In_ const std::vector<float> &vecMagnitudes, _In_ const 
                        _In_ BOOL bPreviousValid, _In_ UINT32 ulWindowSamples, _In_ UINT32 ulSampleRate, _In_ float fStartHz,
                        _In_ float fEndHz) noexcept
 {
-    double lfPositiveDifference = 0.0;
-    double lfMagnitude = 0.0;
+    double lfPositiveDifference, lfMagnitude;
 
+    lfPositiveDifference = lfMagnitude = 0.0;
     if (bPreviousValid == FALSE)
     {
         return 0.0f;
@@ -605,40 +579,4 @@ static float RangeFlux(_In_ const std::vector<float> &vecMagnitudes, _In_ const 
         }
     }
     return MathHelpers::Clamp(static_cast<float>(lfPositiveDifference / (lfMagnitude + MATH_EPSILON)));
-}
-
-static LPCWSTR GetEventReasonText(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept
-{
-    switch (eReason)
-    {
-    case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
-        return L"Reject  ";
-
-    case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
-        return L"Cooldown";
-
-    case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
-        return L"Flash   ";
-
-    default:
-        return L"Waiting ";
-    }
-}
-
-static LPCWSTR GetEventReasonColor(_In_ CTrebleStrobeAudioProcessor::EventReason_t eReason) noexcept
-{
-    switch (eReason)
-    {
-    case CTrebleStrobeAudioProcessor::EventReason_t::BelowThreshold:
-        return L"\x1b[91m";
-
-    case CTrebleStrobeAudioProcessor::EventReason_t::Cooldown:
-        return L"\x1b[93m";
-
-    case CTrebleStrobeAudioProcessor::EventReason_t::Accepted:
-        return L"\x1b[96m";
-
-    default:
-        return L"\x1b[90m";
-    }
 }
